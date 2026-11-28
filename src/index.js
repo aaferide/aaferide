@@ -1,160 +1,108 @@
-const MODEL_CHAT = "@cf/google/gemma-4-26b-a4b-it";
-const MODEL_IMAGE = "@cf/black-forest-labs/flux-2-klein-4b";
+const CHAT_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+const IMAGE_MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 
-const SYSTEM_PROMPT = `
-Tu es FERIDE AI, un assistant intelligent, professionnel et polyvalent.
-Tu réponds dans la langue utilisée par l'utilisateur.
-Tu donnes des réponses claires, précises et adaptées à la question.
-Tu aides en informatique, programmation, réseaux, Linux, Windows,
-cybersécurité éthique, intelligence artificielle, électronique,
-télécommunications et nouvelles technologies.
-Tu expliques étape par étape aux débutants lorsque nécessaire.
-Tu ne prétends jamais avoir effectué une action que tu n'as pas faite.
-`;
+const SYSTEM =
+  "Tu es FERIDE AI, un assistant professionnel et polyvalent. " +
+  "Réponds dans la langue de l'utilisateur (français par défaut), de façon claire, précise et structurée. " +
+  "Pour le code, donne des fichiers complets prêts à coller.";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization"
+  "Access-Control-Allow-Headers": "Content-Type",
 };
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", ...CORS }
+    headers: { "Content-Type": "application/json; charset=utf-8", ...CORS },
   });
 }
 
-async function readBody(request) {
-  try {
-    return await request.json();
-  } catch {
-    return null;
+function dataUrlToBlob(url) {
+  const m = /^data:([^;]+);base64,(.*)$/.exec(url || "");
+  if (!m) return null;
+  const bin = atob(m[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: m[1] });
+}
+
+function extractText(r) {
+  if (!r) return "";
+  if (typeof r === "string") return r;
+  if (typeof r.response === "string") return r.response;
+  if (r.choices && r.choices[0] && r.choices[0].message) {
+    const c = r.choices[0].message.content;
+    if (typeof c === "string") return c;
+    if (Array.isArray(c)) return c.map((p) => p.text || "").join("");
   }
-}
-
-function getText(result) {
-  if (typeof result === "string") return result;
-  if (result?.response) return result.response;
-  if (result?.result?.response) return result.result.response;
-  if (result?.choices?.[0]?.message?.content) return result.choices[0].message.content;
-  if (result?.output_text) return result.output_text;
-  return JSON.stringify(result);
-}
-
-// Conversion en base64 par morceaux (évite l'erreur "Maximum call stack size exceeded")
-function toBase64(buffer) {
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-  }
-  return btoa(binary);
-}
-
-function dataUrlToBlob(dataUrl) {
-  const [meta, b64] = String(dataUrl).split(",");
-  const mime = (meta.match(/data:(.*?);/) || [])[1] || "image/jpeg";
-  const binary = atob(b64 || "");
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
-}
-
-function imageMime(b64) {
-  if (b64.startsWith("/9j/")) return "image/jpeg";
-  if (b64.startsWith("UklGR")) return "image/webp";
-  return "image/png";
+  if (r.result && typeof r.result.response === "string") return r.result.response;
+  return "";
 }
 
 async function handleChat(request, env) {
-  if (!env.AI) {
-    return json({ success: false, error: "La liaison Cloudflare AI (AI) n'est pas configurée." }, 500);
+  const body = await request.json();
+  const images = Array.isArray(body.images) ? body.images : [];
+
+  let history = Array.isArray(body.messages) ? body.messages : [];
+  history = history
+    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+    .slice(-20)
+    .map((m) => ({ role: m.role, content: m.content }));
+
+  if (!history.length && body.message) {
+    history = [{ role: "user", content: String(body.message) }];
+  }
+  if (!history.length) return json({ success: false, error: "Message vide." }, 400);
+
+  if (images.length) {
+    const last = history[history.length - 1];
+    if (last.role === "user") {
+      last.content = [
+        { type: "text", text: last.content || "Décris cette image." },
+        ...images.slice(0, 4).map((u) => ({ type: "image_url", image_url: { url: u } })),
+      ];
+    }
   }
 
-  const body = await readBody(request);
-  if (!body) return json({ success: false, error: "Données JSON invalides." }, 400);
+  const messages = [{ role: "system", content: SYSTEM }, ...history];
+  const result = await env.AI.run(CHAT_MODEL, { messages, max_tokens: 2048 });
+  const reply = extractText(result);
 
-  const prompt = String(body.prompt || body.message || "").trim();
-  if (!prompt) return json({ success: false, error: "Écrivez votre message." }, 400);
-  if (prompt.length > 15000) {
-    return json({ success: false, error: "Message trop long (maximum 15000 caractères)." }, 400);
-  }
-
-  const history = Array.isArray(body.history) ? body.history.slice(-10) : [];
-
-  const messages = [
-    { role: "system", content: SYSTEM_PROMPT },
-    ...history
-      .filter(item =>
-        item &&
-        ["user", "assistant"].includes(item.role) &&
-        typeof item.content === "string"
-      )
-      .map(item => ({ role: item.role, content: item.content.slice(0, 4000) })),
-    { role: "user", content: prompt }
-  ];
-
-  const result = await env.AI.run(MODEL_CHAT, { messages, max_tokens: 1500 });
-
-  return json({
-    success: true,
-    assistant: "FERIDE AI",
-    response: getText(result)
-  });
+  if (!reply) return json({ success: false, error: "Réponse vide du modèle." }, 502);
+  return json({ success: true, reply });
 }
 
-// Création d'image (texte seul) ou modification (avec "image" = data URL)
 async function handleImage(request, env) {
-  if (!env.AI) {
-    return json({ success: false, error: "Cloudflare AI n'est pas configuré." }, 500);
-  }
-
-  const body = await readBody(request);
-  if (!body) return json({ success: false, error: "Données invalides." }, 400);
-
+  const body = await request.json();
   const prompt = String(body.prompt || "").trim();
   if (!prompt) return json({ success: false, error: "Décrivez l'image à créer." }, 400);
-  if (prompt.length > 2000) return json({ success: false, error: "Description trop longue." }, 400);
 
-  // FLUX.2 klein exige un envoi multipart/form-data, même avec un simple texte
   const form = new FormData();
   form.append("prompt", prompt);
+  form.append("width", "1024");
+  form.append("height", "1024");
 
-  if (body.image) {
-    form.append("input_image_0", dataUrlToBlob(body.image), "image.jpg");
-  } else {
-    form.append("width", "1024");
-    form.append("height", "768");
-  }
-
-  const formResponse = new Response(form);
-  const result = await env.AI.run(MODEL_IMAGE, {
-    multipart: {
-      body: formResponse.body,
-      contentType: formResponse.headers.get("content-type")
-    }
+  const imgs = Array.isArray(body.images) ? body.images : [];
+  imgs.slice(0, 1).forEach((u, i) => {
+    const blob = dataUrlToBlob(u);
+    if (blob) form.append("input_image_" + i, blob);
   });
 
-  let imageData = null;
+  const formResponse = new Response(form);
+  const result = await env.AI.run(IMAGE_MODEL, {
+    multipart: {
+      body: formResponse.body,
+      contentType: formResponse.headers.get("content-type"),
+    },
+  });
 
-  if (result instanceof ReadableStream) {
-    imageData = toBase64(await new Response(result).arrayBuffer());
-  } else if (result instanceof ArrayBuffer) {
-    imageData = toBase64(result);
-  } else if (typeof result?.image === "string") {
-    imageData = result.image;
-  }
+  const b64 = result && (result.image || (result.result && result.result.image));
+  if (!b64) return json({ success: false, error: "Impossible de créer l'image." }, 502);
 
-  if (!imageData) {
-    return json({ success: false, error: "Le modèle n'a pas retourné d'image." }, 500);
-  }
-
-  if (imageData.startsWith("data:")) {
-    return json({ success: true, image: imageData });
-  }
-  return json({ success: true, image: `data:${imageMime(imageData)};base64,${imageData}` });
+  const mime = b64.startsWith("/9j/") ? "image/jpeg" : "image/png";
+  return json({ success: true, image: "data:" + mime + ";base64," + b64 });
 }
 
 export default {
@@ -162,46 +110,27 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "OPTIONS") {
-      return new Response(null, { headers: CORS });
+      return new Response(null, { status: 204, headers: CORS });
     }
 
     if (url.pathname.startsWith("/api/")) {
       try {
-        if (url.pathname === "/api/health" || url.pathname === "/api/hello") {
-          return json({
-            success: true,
-            assistant: "FERIDE AI",
-            status: "online",
-            chat: "ready",
-            image: "ready"
-          });
+        if (url.pathname === "/api/health") {
+          return json({ success: true, name: "Feride AI", status: "ok" });
         }
-
         if (url.pathname === "/api/chat" && request.method === "POST") {
           return await handleChat(request, env);
         }
-
-        if (
-          (url.pathname === "/api/image" || url.pathname === "/api/edit-image") &&
-          request.method === "POST"
-        ) {
+        if (url.pathname === "/api/image" && request.method === "POST") {
           return await handleImage(request, env);
         }
-
         return json({ success: false, error: "Route API introuvable." }, 404);
-      } catch (error) {
-        return json({
-          success: false,
-          error: "Erreur pendant le traitement par FERIDE AI.",
-          details: String(error?.message || error)
-        }, 500);
+      } catch (e) {
+        return json({ success: false, error: String((e && e.message) || e) }, 500);
       }
     }
 
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
-    }
-
-    return new Response("FERIDE AI - Interface introuvable.", { status: 404 });
-  }
+    return env.ASSETS.fetch(request);
+  },
 };
+
