@@ -5,204 +5,480 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FERIDE AI</title>
 <style>
+:root{
+  --bg:#0f1a2b; --panel:#16243a; --panel2:#1d2e49; --line:#26395a;
+  --text:#e8eefc; --muted:#8fa2c4; --accent:#10a58a;
+}
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%}
-body{background:#0b0f19;color:#e5e7eb;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column}
-header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid #1f2937}
-.logo{display:flex;align-items:center;gap:10px;font-weight:bold}
-.logo span.f{width:32px;height:32px;border-radius:50%;background:#2563eb;display:flex;align-items:center;justify-content:center;color:#fff}
-#newChat{background:#1f2937;color:#e5e7eb;border:0;border-radius:18px;padding:8px 14px;font-size:14px}
-#chat{flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:12px}
-#welcome{margin:auto;text-align:center}
-#welcome .brain{font-size:72px}
-#welcome h2{margin-top:10px;font-size:20px}
-#welcome p{color:#94a3b8;margin-top:6px;font-size:14px}
-.msg{max-width:88%;padding:10px 14px;border-radius:16px;line-height:1.45;font-size:15px;white-space:pre-wrap;word-wrap:break-word}
-.user{align-self:flex-end;background:#2563eb;color:#fff;border-bottom-right-radius:4px}
-.bot{align-self:flex-start;background:#1f2937;border-bottom-left-radius:4px}
-.msg img{max-width:100%;border-radius:10px;display:block;margin-bottom:6px}
-#preview{display:none;padding:6px 14px;gap:8px;align-items:center;font-size:13px;color:#94a3b8}
-#preview img{height:44px;border-radius:8px}
-#preview button{background:none;border:0;color:#f87171;font-size:18px}
-#bar{display:flex;align-items:center;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #1f2937;background:#0b0f19}
-.round{width:42px;height:42px;border-radius:50%;border:0;background:#1f2937;color:#e5e7eb;font-size:22px;flex:none}
-#box{flex:1;display:flex;align-items:center;background:#1f2937;border-radius:22px;padding:0 6px 0 14px}
-#input{flex:1;background:none;border:0;outline:0;color:#e5e7eb;font-size:16px;padding:11px 0}
-#mic,#send{background:none;border:0;color:#e5e7eb;font-size:20px;width:38px;height:38px}
-#send{color:#60a5fa}
-#voice{background:#2563eb;color:#fff}
-#voice.on{background:#dc2626;animation:p 1.2s infinite}
-#mic.on{color:#f87171}
-@keyframes p{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.6)}50%{box-shadow:0 0 0 10px rgba(220,38,38,0)}}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:14px;padding:calc(14px + env(safe-area-inset-top,0px)) 18px 14px;background:linear-gradient(#1a2a45,#16243a);border-bottom:1px solid var(--line)}
+.logo{width:48px;height:48px;border-radius:14px;background:linear-gradient(135deg,#12b886,#0b7fd0);display:grid;place-items:center;font-weight:700;font-size:24px;color:#fff;flex:none}
+header h1{font-size:20px;font-weight:700}
+header p{font-size:14px;color:var(--muted)}
+.head-spacer{flex:1}
+#ownerBtn{flex:none;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);font-size:13px;color:var(--text)}
+#ownerBtn.active{border-color:#10a58a;color:#65e3c7}
+#ownerDialog{width:min(92vw,390px);margin:auto;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--text);box-shadow:0 20px 60px #0009}
+#ownerDialog::backdrop{background:#0009;backdrop-filter:blur(3px)}
+#ownerDialog h2{font-size:20px;margin-bottom:8px}
+#ownerDialog p{font-size:14px;color:var(--muted);line-height:1.45;margin-bottom:14px}
+#ownerCode{width:100%;height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit;margin-bottom:12px}
+.owner-actions{display:flex;gap:10px}
+.owner-actions button{flex:1;padding:12px;border-radius:12px;background:var(--panel2)}
+#ownerLogin{background:var(--accent);color:white}
+#ownerError{min-height:18px;color:#ff9aaa;font-size:13px;margin:0 0 8px}
+#chat{flex:1;overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:12px}
+.welcome{margin:auto;text-align:center;padding:20px}
+.welcome .bot{font-size:64px;margin-bottom:12px}
+.welcome h2{font-size:26px;line-height:1.25}
+.welcome p{color:var(--muted);margin-top:8px;font-size:15px}
+.msg{max-width:85%;padding:11px 14px;border-radius:16px;line-height:1.5;font-size:15.5px;white-space:pre-wrap;word-wrap:break-word}
+.msg img{display:block;max-width:100%;border-radius:10px;margin:2px 0 6px}
+.msg.user{align-self:flex-end;background:linear-gradient(135deg,var(--accent),#0d8f9e);color:#fff;border-bottom-right-radius:4px}
+.msg.ai{align-self:flex-start;background:var(--panel2);border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.err{align-self:flex-start;background:#3a1c26;border:1px solid #6b2c3d;color:#ffc9d4}
+.dots span{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:var(--muted);animation:b 1s infinite}
+.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,80%,100%{opacity:.3}40%{opacity:1}}
+footer{position:relative;background:var(--panel);border-top:1px solid var(--line);padding:12px 14px calc(12px + env(safe-area-inset-bottom,0px))}
+button{border:0;cursor:pointer;font:inherit;color:inherit;background:none}
+button:focus-visible,input:focus-visible{outline:2px solid #5fb3ff;outline-offset:2px}
+.row{display:flex;gap:6px;align-items:center;width:100%;max-width:100%}
+#plus{width:42px;height:42px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;flex:none}
+.field{flex:1 1 auto;min-width:0;display:flex;align-items:center;height:46px;border-radius:24px;border:1px solid var(--line);background:var(--bg);padding:0 6px 0 16px}
+#input{flex:1;min-width:0;height:100%;border:0;background:transparent;color:var(--text);font-size:16px}
+#input:focus-visible{outline:none}
+.field:focus-within{border-color:#5fb3ff}
+#input::placeholder{color:var(--muted)}
+#dict{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--muted);flex:none}
+#dict.on{color:#fff;background:var(--accent);animation:p 1s infinite}
+#main{width:42px;height:42px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;flex:none}
+#main svg{grid-area:1/1}
+#main .ic-send{display:none}
+#main[data-mode="send"]{background:var(--accent);color:#fff}
+#main[data-mode="send"] .ic-send{display:block}
+#main[data-mode="send"] .ic-wave{display:none}
+#main[data-mode="live"]{background:#087f68;color:#fff;animation:p 1.2s infinite}
+#main:disabled{opacity:.5}
+@keyframes p{50%{opacity:.65}}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;color:var(--muted);font-size:14px}
+#new{background:var(--panel2);padding:12px 16px;border-radius:14px;color:var(--text);font-size:15px;flex:none}
+#chip{display:none;align-items:center;gap:10px;margin-bottom:10px;padding:8px 10px;background:var(--panel2);border-radius:12px;font-size:14px}
+#chip.show{display:flex}
+#chip img{width:44px;height:44px;object-fit:cover;border-radius:8px}
+#chip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chip button{width:32px;height:32px;border-radius:50%;background:var(--line)}
+#menu{display:none;position:absolute;left:14px;bottom:calc(76px + env(safe-area-inset-bottom,0px));background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:6px;min-width:230px;box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:5}
+#menu.show{display:block}
+#menu button{display:flex;gap:12px;align-items:center;width:100%;text-align:left;padding:12px 14px;border-radius:10px;font-size:16px}
+#menu button:active{background:var(--line)}
+@media (max-width:380px){footer{padding-left:9px;padding-right:9px}.row{gap:5px}#plus,#main{width:40px;height:40px;flex:0 0 40px}.field{height:44px;padding-left:12px}#dict{width:34px;height:34px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
 </head>
 <body>
+
 <header>
-  <div class="logo"><span class="f">F</span>FERIDE AI</div>
-  <button id="newChat">Nouvelle conversation</button>
+  <div class="logo">F</div>
+  <div>
+    <h1>FERIDE AI</h1>
+    <p>Votre assistant intelligent personnel</p>
+  </div>
+  <div class="head-spacer"></div>
+  <button id="ownerBtn" type="button">🔒 Propriétaire</button>
 </header>
 
-<div id="chat">
-  <div id="welcome">
-    <div class="brain">🧠</div>
+<main id="chat" aria-live="polite">
+  <div class="welcome" id="welcome">
+    <div class="bot">🤖</div>
     <h2>Bonjour ! Je suis FERIDE AI.</h2>
-    <p>Comment puis-je vous aider aujourd'hui ?</p>
+    <p>Posez-moi une question, je vous réponds.</p>
   </div>
-</div>
+</main>
 
-<div id="preview"><img id="prevImg" alt=""><span>Photo prête</span><button id="rmImg">✕</button></div>
+<dialog id="ownerDialog">
+  <form id="ownerForm">
+    <h2>Accès propriétaire</h2>
+    <p>Entrez votre code secret. Il est vérifié par le serveur et n'est pas enregistré dans cette page.</p>
+    <input id="ownerCode" type="password" autocomplete="current-password" placeholder="Votre code secret" required minlength="12">
+    <div id="ownerError" role="status"></div>
+    <div class="owner-actions">
+      <button type="button" id="ownerCancel">Annuler</button>
+      <button type="submit" id="ownerLogin">Déverrouiller</button>
+    </div>
+  </form>
+</dialog>
 
-<div id="bar">
-  <button class="round" id="plus">+</button>
-  <div id="box">
-    <input id="input" placeholder="Message à FERIDE AI" autocomplete="off">
-    <button id="mic" title="Dictée">🎤</button>
-    <button id="send" title="Envoyer">➤</button>
+<footer>
+  <div id="menu">
+    <button type="button" id="mGen">🎨 Créer une image</button>
+    <button type="button" id="mEdit">✏️ Modifier une image</button>
+    <button type="button" id="mCam">📷 Photo à modifier</button>
+    <button type="button" id="mTxt">📎 Fichier texte</button>
+    <button type="button" id="mCyber">🛡️ Formation Termux / cybersécurité</button>
   </div>
-  <button class="round" id="voice" title="Conversation vocale">🎧</button>
-</div>
-<input type="file" id="file" accept="image/*" hidden>
+  <div id="chip"><img id="chipImg" alt=""><span id="chipName"></span><button type="button" id="chipX" aria-label="Retirer">✕</button></div>
+
+  <div class="row">
+    <button id="plus" type="button" aria-label="Ajouter">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <div class="field">
+      <input id="input" type="text" placeholder="Écrivez votre message..." autocomplete="off" enterkeyhint="send">
+      <button id="dict" type="button" aria-label="Dicter un message">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+    </div>
+    <button id="main" type="button" data-mode="wave" aria-label="Conversation vocale">
+      <svg class="ic-wave" width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="9" width="2.6" height="6" rx="1.3"/><rect x="7.4" y="5" width="2.6" height="14" rx="1.3"/><rect x="11.8" y="2" width="2.6" height="20" rx="1.3"/><rect x="16.2" y="7" width="2.6" height="10" rx="1.3"/><rect x="20.6" y="10" width="2" height="4" rx="1"/></svg>
+      <svg class="ic-send" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+  </div>
+  <div class="bar">
+    <span id="status">FERIDE AI · Assistant intelligent</span>
+    <button id="new" type="button">Nouvelle conversation</button>
+  </div>
+</footer>
+
+<input type="file" id="fCam" accept="image/*" capture="environment" hidden>
+<input type="file" id="fImg" accept="image/*" hidden>
+<input type="file" id="fTxt" accept="text/*,.txt,.md,.csv,.json,.js,.html,.css,.py,.log,.xml" hidden>
 
 <script>
-const chat = document.getElementById("chat");
-const input = document.getElementById("input");
-const fileInput = document.getElementById("file");
-const preview = document.getElementById("preview");
-const prevImg = document.getElementById("prevImg");
-let history = [];
-let pendingImage = null;
-let busy = false;
-let voiceMode = false;
+// ====== À MODIFIER : l'adresse de ton Worker (sans "/" à la fin) ======
+const WORKER_URL = "https://aaferide.aaferide-abdou-bb.workers.dev";
+// =====================================================================
 
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const $ = id => document.getElementById(id);
+const chat = $("chat"), input = $("input"), mainBtn = $("main"), dictBtn = $("dict");
+const menu = $("menu"), chip = $("chip"), statusEl = $("status");
+const IDLE_TEXT = statusEl.textContent;
+let history = [], busy = false, att = null;
+let ownerMode = false;
+let liveOn = false, speaking = false, listening = false, wakeLock = null;
 
-function addMsg(text, who, imgSrc) {
-  const w = document.getElementById("welcome");
-  if (w) w.remove();
+/* ---------- Affichage ---------- */
+function add(text, cls, img){
+  const w = $("welcome"); if (w) w.remove();
   const d = document.createElement("div");
-  d.className = "msg " + who;
-  if (imgSrc) { const i = document.createElement("img"); i.src = imgSrc; d.appendChild(i); }
-  d.appendChild(document.createTextNode(text));
+  d.className = "msg " + cls;
+  if (img){ const i = document.createElement("img"); i.src = img; d.appendChild(i); }
+  if (text) d.appendChild(document.createTextNode(text));
   chat.appendChild(d);
   chat.scrollTop = chat.scrollHeight;
   return d;
 }
-
-function speak(text, onEnd) {
-  if (!("speechSynthesis" in window)) { if (onEnd) onEnd(); return; }
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "fr-FR";
-  u.onend = () => onEnd && onEnd();
-  u.onerror = () => onEnd && onEnd();
-  speechSynthesis.speak(u);
+function setStatus(t){ statusEl.textContent = t || IDLE_TEXT; }
+function updateMain(){
+  const has = input.value.trim() || (att && att.kind !== "gen");
+  mainBtn.dataset.mode = liveOn ? "live" : has ? "send" : "wave";
+  mainBtn.setAttribute("aria-label", liveOn ? "Arrêter la conversation vocale" : has ? "Envoyer" : "Conversation vocale");
 }
+input.addEventListener("input", updateMain);
 
-async function sendMessage(text) {
-  text = (text || "").trim();
-  if ((!text && !pendingImage) || busy) return;
-  busy = true;
-  const imgForShow = pendingImage ? pendingImage.url : null;
-  const images = pendingImage ? [{ mime: pendingImage.mime, data: pendingImage.data }] : [];
-  addMsg(text || "(photo)", "user", imgForShow);
-  history.push({ role: "user", content: text || "Décris cette image." });
-  input.value = "";
-  clearImage();
-  const wait = addMsg("…", "bot");
-  try {
-    const r = await fetch("/api/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: history, images })
-    });
-    const data = await r.json();
-    const reply = data.reply || ("Erreur : " + (data.error || "réponse vide"));
-    wait.textContent = reply;
-    history.push({ role: "assistant", content: reply });
-    busy = false;
-    if (voiceMode) speak(reply, listenLoop);
-  } catch (e) {
-    wait.textContent = "Erreur réseau : " + e.message;
-    busy = false;
-    if (voiceMode) listenLoop();
+/* ---------- Réponses du Worker ---------- */
+function extractReply(d){
+  if (typeof d === "string") return d;
+  const c = [d.reply, d.response, d.message, d.answer, d.result, d.text];
+  for (const v of c){
+    if (typeof v === "string" && v) return v;
+    if (v && typeof v === "object"){
+      const s = v.response || v.text || v.content;
+      if (typeof s === "string" && s) return s;
+    }
   }
-  chat.scrollTop = chat.scrollHeight;
+  if (d.choices && d.choices[0] && d.choices[0].message) return d.choices[0].message.content;
+  return "";
+}
+function asImageSrc(v){
+  if (typeof v !== "string" || !v) return "";
+  if (v.startsWith("data:image") || v.startsWith("http")) return v;
+  if (v.length > 200 && /^[A-Za-z0-9+/=\s]+$/.test(v)) return "data:image/png;base64," + v.replace(/\s/g, "");
+  return "";
+}
+function extractImage(d){
+  if (!d || typeof d !== "object") return "";
+  const c = [d.image, d.imageUrl, d.image_url, d.url, d.output, d.result && d.result.image, d.result && d.result.url];
+  for (const v of c){ const s = asImageSrc(v); if (s) return s; }
+  return "";
 }
 
-/* Photos */
-document.getElementById("plus").onclick = () => fileInput.click();
-fileInput.onchange = () => {
-  const f = fileInput.files[0];
-  if (!f) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const url = reader.result;
-    pendingImage = { url, mime: f.type || "image/jpeg", data: url.split(",")[1] };
-    prevImg.src = url;
-    preview.style.display = "flex";
-  };
-  reader.readAsDataURL(f);
-  fileInput.value = "";
-};
-function clearImage() { pendingImage = null; preview.style.display = "none"; }
-document.getElementById("rmImg").onclick = clearImage;
+/* ---------- Envoi ---------- */
+async function send(){
+  const text = input.value.trim();
+  if ((!text && !att) || busy) return;
+  if (att && att.kind === "gen" && !text) return;
+  busy = true; mainBtn.disabled = true;
+  const a = att;
+  input.value = ""; clearAtt();
+  const shown = text || (a ? (a.kind === "edit" ? "Modifier cette image" : "") : "");
+  add(a && a.kind === "txt" ? (text || "Voici un fichier.") + "\n📎 " + a.name : shown, "user", a && a.dataUrl);
+  if (liveOn) setStatus("⏳ FERIDE AI réfléchit...");
 
-/* Envoi */
-document.getElementById("send").onclick = () => sendMessage(input.value);
-input.addEventListener("keydown", e => { if (e.key === "Enter") sendMessage(input.value); });
+  const wait = add("", "ai");
+  wait.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
 
-/* Dictée (micro) */
-let dictRec = null;
-const micBtn = document.getElementById("mic");
-micBtn.onclick = () => {
-  if (!SR) return alert("La dictée n'est pas supportée par ce navigateur.");
-  if (dictRec) { dictRec.stop(); return; }
-  dictRec = new SR();
-  dictRec.lang = "fr-FR";
-  dictRec.interimResults = true;
-  micBtn.classList.add("on");
-  dictRec.onresult = e => {
-    let t = "";
-    for (const r of e.results) t += r[0].transcript;
-    input.value = t;
-  };
-  dictRec.onend = () => { micBtn.classList.remove("on"); dictRec = null; };
-  dictRec.onerror = () => { micBtn.classList.remove("on"); dictRec = null; };
-  dictRec.start();
-};
+  let path = "/api/chat", body, msg = text;
+  if (a && a.kind === "txt") msg = (text || "Analyse ce fichier.") + "\n\n[Fichier : " + a.name + "]\n" + a.text;
+  if (a && a.kind === "img" && !msg) msg = "Décris cette image.";
+  history.push({ role: "user", content: msg });
 
-/* Conversation vocale continue */
-const voiceBtn = document.getElementById("voice");
-let voiceRec = null;
-function listenLoop() {
-  if (!voiceMode || busy) return;
-  voiceRec = new SR();
-  voiceRec.lang = "fr-FR";
-  voiceRec.interimResults = false;
-  let got = false;
-  voiceRec.onresult = e => {
-    got = true;
-    sendMessage(e.results[0][0].transcript);
-  };
-  voiceRec.onend = () => { if (voiceMode && !got && !busy) listenLoop(); };
-  voiceRec.onerror = () => { if (voiceMode && !busy) setTimeout(listenLoop, 600); };
-  try { voiceRec.start(); } catch (e) {}
+  if (a && a.kind === "gen"){
+    path = "/api/image";
+    body = { prompt: text };
+  } else if (a && a.kind === "edit"){
+    path = "/api/image";
+    body = { image: a.dataUrl, prompt: text || "Améliore cette image" };
+  } else {
+    body = { message: msg, messages: history, history: history.slice(0, -1) };
+    if (a && a.kind === "img") body.image = a.dataUrl;
+  }
+
+  try {
+    const res = await fetch(WORKER_URL + path, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const ct = res.headers.get("content-type") || "";
+    let reply = "", imgSrc = "";
+    if (ct.includes("image/")){
+      if (!res.ok) throw new Error("Erreur " + res.status);
+      imgSrc = URL.createObjectURL(await res.blob());
+    } else {
+      const raw = await res.text();
+      let data; try { data = JSON.parse(raw); } catch { data = raw; }
+      if (!res.ok) throw new Error(((data && data.error) || "Erreur " + res.status) + (data && data.details ? " : " + data.details : ""));
+      reply = extractReply(data);
+      if (typeof data.ownerMode === "boolean") ownerMode = data.ownerMode;
+      updateOwnerButton();
+      imgSrc = extractImage(data);
+      if (!reply && !imgSrc) reply = typeof data === "string" ? data : JSON.stringify(data);
+    }
+    wait.innerHTML = "";
+    if (imgSrc){ const i = document.createElement("img"); i.src = imgSrc; wait.appendChild(i); }
+    if (reply) wait.appendChild(document.createTextNode(reply));
+    history.push({ role: "assistant", content: reply || "[image]" });
+    if (liveOn && reply) speak(reply);
+  } catch (e) {
+    wait.className = "msg err";
+    wait.textContent = "Impossible de joindre FERIDE AI. " + e.message;
+    history.pop();
+  } finally {
+    busy = false; mainBtn.disabled = false;
+    chat.scrollTop = chat.scrollHeight;
+    updateMain();
+    if (liveOn){ if (!speaking){ setStatus("🎙️ Je vous écoute..."); setTimeout(listen, 400); } }
+    else input.focus();
+  }
 }
-voiceBtn.onclick = () => {
-  if (!SR) return alert("La conversation vocale n'est pas supportée par ce navigateur.");
-  voiceMode = !voiceMode;
-  voiceBtn.classList.toggle("on", voiceMode);
-  if (voiceMode) listenLoop();
-  else { if (voiceRec) voiceRec.abort(); speechSynthesis.cancel(); }
-};
+input.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); send(); } });
 
-/* Nouvelle conversation */
-document.getElementById("newChat").onclick = () => {
-  history = [];
-  clearImage();
+$("new").addEventListener("click", () => {
+  history = []; clearAtt();
+  chat.innerHTML = '<div class="welcome" id="welcome"><div class="bot">🤖</div><h2>Bonjour ! Je suis FERIDE AI.</h2><p>Posez-moi une question, je vous réponds.</p></div>';
+});
+
+/* ---------- Bouton + : photos et fichiers ---------- */
+let pickKind = "img";
+$("plus").addEventListener("click", e => { e.stopPropagation(); menu.classList.toggle("show"); });
+document.addEventListener("click", e => { if (!menu.contains(e.target)) menu.classList.remove("show"); });
+function pick(inputEl, kind){ pickKind = kind; menu.classList.remove("show"); inputEl.value = ""; inputEl.click(); }
+$("mCam").addEventListener("click", () => pick($("fCam"), "edit"));
+$("mEdit").addEventListener("click", () => pick($("fImg"), "edit"));
+$("mGen").addEventListener("click", () => { menu.classList.remove("show"); setAtt({ kind: "gen", name: "Créer une image" }); input.focus(); });
+$("mTxt").addEventListener("click", () => pick($("fTxt"), "txt"));
+$("mCyber").addEventListener("click", () => {
+  menu.classList.remove("show");
+  input.value = "Je veux apprendre Termux et la cybersécurité étape par étape. Commence par vérifier mon niveau et donne-moi un exercice légal réalisable sur mon téléphone.";
+  updateMain(); input.focus();
+});
+
+function loadImage(file){
+  return new Promise((ok, ko) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 512 / Math.max(im.width, im.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+        ok(c.toDataURL("image/jpeg", 0.85));
+      };
+      im.onerror = ko; im.src = r.result;
+    };
+    r.onerror = ko; r.readAsDataURL(file);
+  });
+}
+function setAtt(a){
+  att = a;
+  $("chipName").textContent = (a.kind === "gen" ? "🎨 " : a.kind === "edit" ? "✏️ À modifier : " : "📎 ") + a.name;
+  const ci = $("chipImg");
+  if (a.dataUrl){ ci.src = a.dataUrl; ci.style.display = ""; } else ci.style.display = "none";
+  chip.classList.add("show");
+  if (a.kind === "edit") input.placeholder = "Que veux-tu changer ?";
+  if (a.kind === "gen") input.placeholder = "Décris l'image à créer...";
+  updateMain();
+}
+function clearAtt(){
+  att = null; chip.classList.remove("show");
+  input.placeholder = "Écrivez votre message...";
+  updateMain();
+}
+$("chipX").addEventListener("click", clearAtt);
+
+async function onImage(e){
+  const f = e.target.files[0]; if (!f) return;
+  try { setAtt({ kind: pickKind, name: f.name || "photo", dataUrl: await loadImage(f) }); }
+  catch { add("Impossible de lire cette image.", "err"); }
+}
+$("fCam").addEventListener("change", onImage);
+$("fImg").addEventListener("change", onImage);
+$("fTxt").addEventListener("change", e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => setAtt({ kind: "txt", name: f.name, text: String(r.result).slice(0, 10000) });
+  r.readAsText(f);
+});
+
+/* ---------- Voix ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, dict = null;
+
+function listen(){
+  if (!liveOn || busy || speaking || listening || !rec) return;
+  try { rec.start(); } catch (e) {}
+}
+function speak(text){
+  if (!("speechSynthesis" in window)){ setTimeout(listen, 300); return; }
+  const clean = text.replace(/[*_#`>~|]/g, "").replace(/https?:\/\/\S+/g, "lien");
+  const parts = (clean.match(/[^.!?\n]+[.!?]*/g) || []).map(x => x.trim()).filter(Boolean);
+  if (!parts.length){ setTimeout(listen, 300); return; }
   speechSynthesis.cancel();
-  chat.innerHTML = '<div id="welcome"><div class="brain">🧠</div><h2>Bonjour ! Je suis FERIDE AI.</h2><p>Comment puis-je vous aider aujourd\'hui ?</p></div>';
-};
+  speaking = true; setStatus("🔊 FERIDE AI parle...");
+  const voice = speechSynthesis.getVoices().find(v => v.lang && v.lang.toLowerCase().startsWith("fr"));
+  parts.forEach((p, i) => {
+    const u = new SpeechSynthesisUtterance(p);
+    u.lang = "fr-FR"; if (voice) u.voice = voice;
+    if (i === parts.length - 1){
+      u.onend = u.onerror = () => {
+        speaking = false;
+        if (liveOn){ setStatus("🎙️ Je vous écoute..."); setTimeout(listen, 300); } else setStatus();
+      };
+    }
+    speechSynthesis.speak(u);
+  });
+}
+async function keepAwake(on){
+  try {
+    if (on && "wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen");
+    else if (wakeLock){ await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+function stopLive(){
+  liveOn = false; speaking = false;
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+  if (rec){ try { rec.abort(); } catch (e) {} }
+  keepAwake(false); setStatus(); updateMain();
+}
+
+if (SR){
+  rec = new SR();
+  rec.lang = navigator.language || "fr-FR"; rec.continuous = false; rec.interimResults = false;
+  rec.onstart = () => { listening = true; if (liveOn) setStatus("🎙️ Je vous écoute..."); };
+  rec.onresult = e => {
+    const t = e.results[0][0].transcript.trim();
+    if (t && liveOn && !busy){ input.value = t; send(); }
+  };
+  rec.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed"){
+      stopLive(); add("Autorise le microphone pour le navigateur, puis réessaie.", "err");
+    }
+  };
+  rec.onend = () => { listening = false; if (liveOn && !busy && !speaking) setTimeout(listen, 300); };
+
+  dict = new SR();
+  dict.lang = navigator.language || "fr-FR"; dict.interimResults = false;
+  dict.onresult = e => { input.value = (input.value + " " + e.results[0][0].transcript).trim(); updateMain(); };
+  dict.onend = dict.onerror = () => dictBtn.classList.remove("on");
+}
+
+mainBtn.addEventListener("click", () => {
+  if (liveOn){ stopLive(); return; }
+  if (mainBtn.dataset.mode === "send"){ send(); return; }
+  if (!rec){ add("La conversation vocale n'est pas disponible sur ce navigateur. Utilise Chrome.", "err"); return; }
+  if (dict){ try { dict.abort(); } catch (e) {} }
+  liveOn = true; keepAwake(true); updateMain();
+  if ("speechSynthesis" in window){ speechSynthesis.cancel(); speechSynthesis.getVoices(); }
+  listen();
+});
+dictBtn.addEventListener("click", () => {
+  if (!dict){ add("La dictée n'est pas disponible sur ce navigateur. Utilise Chrome.", "err"); return; }
+  if (liveOn) stopLive();
+  if (dictBtn.classList.contains("on")){ dict.stop(); return; }
+  dictBtn.classList.add("on");
+  try { dict.start(); } catch (e) { dictBtn.classList.remove("on"); }
+});
+document.addEventListener("visibilitychange", () => { if (liveOn && !document.hidden) keepAwake(true); });
+
+/* ---------- Mode propriétaire sécurisé côté serveur ---------- */
+function updateOwnerButton(){
+  const b = $("ownerBtn");
+  b.textContent = ownerMode ? "🔓 Propriétaire actif" : "🔒 Propriétaire";
+  b.classList.toggle("active", ownerMode);
+  b.setAttribute("aria-label", ownerMode ? "Fermer le mode propriétaire" : "Ouvrir le mode propriétaire");
+}
+async function refreshOwnerStatus(){
+  try {
+    const r = await fetch(WORKER_URL + "/api/owner/status", { credentials: "include" });
+    const d = await r.json();
+    ownerMode = Boolean(d.owner);
+    updateOwnerButton();
+  } catch { ownerMode = false; updateOwnerButton(); }
+}
+$("ownerBtn").addEventListener("click", async () => {
+  if (ownerMode) {
+    try {
+      await fetch(WORKER_URL + "/api/owner/logout", { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" });
+    } catch {}
+    ownerMode = false; updateOwnerButton(); setStatus("Mode propriétaire fermé.");
+    return;
+  }
+  $("ownerError").textContent = "";
+  $("ownerCode").value = "";
+  $("ownerDialog").showModal();
+  setTimeout(() => $("ownerCode").focus(), 80);
+});
+$("ownerCancel").addEventListener("click", () => $("ownerDialog").close());
+$("ownerForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const code = $("ownerCode").value;
+  const submit = $("ownerLogin");
+  submit.disabled = true; submit.textContent = "Vérification...";
+  $("ownerError").textContent = "";
+  try {
+    const r = await fetch(WORKER_URL + "/api/owner/login", {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code })
+    });
+    const d = await r.json();
+    if (!r.ok || !d.success) throw new Error(d.error || "Connexion refusée.");
+    ownerMode = true; updateOwnerButton(); $("ownerDialog").close();
+    setStatus("Mode propriétaire actif.");
+    add("Mode propriétaire activé. Vos prochaines demandes utiliseront les fonctions avancées autorisées.", "ai");
+  } catch (err) {
+    $("ownerError").textContent = err.message;
+  } finally {
+    $("ownerCode").value = "";
+    submit.disabled = false; submit.textContent = "Déverrouiller";
+  }
+});
+refreshOwnerStatus();
+updateMain();
 </script>
 </body>
 </html>
