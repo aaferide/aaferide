@@ -1,51 +1,163 @@
 <!doctype html>
 <html lang="fr">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#080d18"><title>FERIDE AI</title>
-<style>
-:root{color-scheme:dark;--bg:#080d18;--panel:#171e2d;--bubble:#20293a;--line:#39465c;--text:#f4f7ff;--muted:#a8b4c9;--blue:#087cff;--blue2:#075be8}
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Arial,Helvetica,sans-serif}body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}
-header{height:76px;flex:none;display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid #293449;background:#0a101d}.logo{width:48px;height:48px;border-radius:15px;background:linear-gradient(145deg,#11c5ff,#0649ef);display:grid;place-items:center;font-size:32px;font-weight:900;font-style:italic}.brand{min-width:0;flex:1}.brand strong{font-size:21px;letter-spacing:.3px}.brand small{display:block;color:#26aaff;font-size:13px;margin-top:3px}.headbtn,.toolbtn{border:1px solid #344158;background:#171f2e;color:white;border-radius:50%;width:42px;height:42px;display:grid;place-items:center;font-size:21px;flex:none}.headbtn svg,.toolbtn svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#messages{flex:1;overflow:auto;padding:18px 13px 12px;display:flex;flex-direction:column;gap:14px}.date{text-align:center;color:#b9c5da;background:#20293a;border:1px solid #344158;border-radius:30px;padding:7px 17px;align-self:center;font-size:13px}.msg{max-width:88%;padding:12px 14px;border-radius:22px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}.user{align-self:flex-end;background:linear-gradient(135deg,#087cff,#075be8);border:1px solid #159cff}.assistant{align-self:flex-start;background:var(--bubble);border:1px solid #303c51}.msg img{max-width:100%;border-radius:15px;display:block;margin-top:9px}.actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.actions button{border:1px solid #526078;background:#252f42;color:#fff;border-radius:25px;padding:8px 11px;font-size:13px}.time{font-size:10px;color:#c4d2e8;text-align:right;margin-top:4px}
-#typing{display:none;color:var(--muted);padding:0 18px 8px;font-size:13px}footer{flex:none;padding:8px 9px max(10px,env(safe-area-inset-bottom));background:linear-gradient(180deg,transparent,#080d18 20%)}.composer{border:1px solid #536078;border-radius:32px;background:#171f2e;display:flex;align-items:flex-end;gap:5px;padding:7px;min-height:66px}.tools{display:flex;align-items:center;gap:5px}.toolbtn{width:43px;height:43px;border:0;background:#202a3b}.toolbtn.blue{background:linear-gradient(145deg,#078bff,#0755ed);width:49px;height:49px}.toolbtn:active,.headbtn:active{transform:scale(.96)}textarea{flex:1;min-width:0;max-height:120px;min-height:44px;resize:none;border:0;outline:0;background:transparent;color:white;padding:12px 7px;font:16px/1.35 Arial;align-self:center}textarea::placeholder{color:#aab7ce}.preview{display:none;padding:7px 12px 0}.preview img{width:68px;height:68px;object-fit:cover;border-radius:12px;border:1px solid #60708a}.preview button{margin-left:8px;background:#29354a;color:white;border:0;border-radius:18px;padding:7px 10px}.menu{display:none;position:absolute;bottom:88px;left:14px;background:#202a3b;border:1px solid #536078;border-radius:17px;padding:7px;box-shadow:0 10px 30px #0009;z-index:5}.menu button{display:block;width:190px;text-align:left;padding:12px;border:0;background:transparent;color:white;border-radius:10px;font-size:14px}.menu button:active{background:#34435e}.hint{text-align:center;color:#77869e;font-size:10px;padding:5px 4px 0}
-@media(min-width:700px){header{padding-inline:24px}#messages{padding-inline:max(18px,calc((100% - 850px)/2))}footer{padding-inline:max(12px,calc((100% - 850px)/2))}.msg{max-width:75%}}
-</style></head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111827">
+  <title>FERIDE AI</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
 <body>
-<header><div class="logo">F</div><div class="brand"><strong>FERIDE AI</strong><small>Votre assistant intelligent</small></div>
-<button class="headbtn" id="searchBtn" title="Rechercher" aria-label="Rechercher"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7"/><path d="m16 16 5 5"/></svg></button>
-<button class="headbtn" id="historyBtn" title="Historique" aria-label="Historique"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
-<button class="headbtn" id="menuBtn" title="Menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button></header>
-<main id="messages"><div class="date">Aujourd'hui</div><div class="msg assistant">Bonjour ! Je suis FERIDE AI. Comment puis-je vous aider aujourd'hui ?</div></main>
-<div id="typing">FERIDE AI réfléchit…</div>
-<footer><div class="preview" id="preview"><img id="previewImg" alt="Aperçu de la photo"><button id="removeFile">Retirer ×</button><span id="fileName"></span></div>
-<div class="composer">
-<div class="tools"><button class="toolbtn" id="plusBtn" aria-label="Ajouter" title="Ajouter"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="toolbtn" id="photoBtn" aria-label="Photo" title="Ajouter une photo"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></button><button class="toolbtn" id="attachBtn" aria-label="Joindre un fichier" title="Joindre un fichier"><svg viewBox="0 0 24 24"><path d="m8 12 7-7a4 4 0 0 1 6 6l-9 9a6 6 0 0 1-9-9l9-9"/></svg></button></div>
-<textarea id="prompt" rows="1" placeholder="Écrivez votre message à FERIDE AI…"></textarea>
-<div class="tools"><button class="toolbtn" id="micBtn" aria-label="Dicter" title="Dicter un message"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg></button>
-<button class="toolbtn blue" id="voiceBtn" aria-label="Mode vocal" title="Lire la réponse"><svg viewBox="0 0 24 24"><path d="M3 10v4M7 6v12M11 3v18M15 7v10M19 10v4M22 8v8"/></svg></button>
-<button class="toolbtn blue" id="sendBtn" aria-label="Envoyer" title="Envoyer"><svg viewBox="0 0 24 24"><path d="m4 4 17 8-17 8 3-8-3-8Z"/><path d="M7 12h14"/></svg></button></div></div>
-<div class="menu" id="addMenu"><button id="photoOption">▧　Ajouter une photo</button><button id="fileOption">📎　Joindre un fichier</button><button id="imageOption">✦　Créer une image</button></div>
-<div class="hint">Vérifiez les réponses importantes. FERIDE AI peut se tromper.</div></footer>
-<input id="photoInput" type="file" accept="image/*" hidden><input id="fileInput" type="file" hidden>
-<script>
-(()=>{
-const API=location.origin.includes('github.io')?'https://aaferide.aaferide-abdou-bb.workers.dev':'', $=id=>document.getElementById(id);
-const messages=$('messages'),prompt=$('prompt'),menu=$('addMenu');let selectedFile=null,lastAnswer='',imageMode=false;
-function addMsg(text,who='assistant',image=''){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;if(image){const im=document.createElement('img');im.src=image;im.alt='Image';el.appendChild(im)}if(who==='assistant'){const bar=document.createElement('div');bar.className='actions';[['Copier',()=>navigator.clipboard?.writeText(text)],['Lire',()=>speak(text)],['Partager',()=>navigator.share?.({text})]].forEach(([label,fn])=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;bar.appendChild(b)});if(image){const b=document.createElement('button');b.textContent='Télécharger';b.onclick=()=>{const a=document.createElement('a');a.href=image;a.download='feride-ai-image.png';a.click()};bar.appendChild(b)}el.appendChild(bar);lastAnswer=text}const time=document.createElement('div');time.className='time';time.textContent=new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});el.appendChild(time);messages.appendChild(el);messages.scrollTop=messages.scrollHeight;saveHistory()}
-function saveHistory(){try{localStorage.setItem('feride_chat',messages.innerHTML)}catch(e){}}
-function loadHistory(){try{const h=localStorage.getItem('feride_chat');if(h)messages.innerHTML=h}catch(e){}}
-function speak(t){if(!('speechSynthesis'in window)){alert('La lecture vocale n’est pas disponible sur ce navigateur.');return}speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}
-function resize(){prompt.style.height='44px';prompt.style.height=Math.min(prompt.scrollHeight,120)+'px'}prompt.addEventListener('input',resize);
-$('plusBtn').onclick=()=>menu.style.display=menu.style.display==='block'?'none':'block';$('photoBtn').onclick=()=>$('photoInput').click();$('attachBtn').onclick=()=>$('fileInput').click();$('photoOption').onclick=()=>$('photoInput').click();$('fileOption').onclick=()=>$('fileInput').click();$('imageOption').onclick=()=>{menu.style.display='none';imageMode=true;prompt.value='';prompt.placeholder='Décrivez l’image à créer…';prompt.focus();resize()};
-function choose(f){if(!f)return;selectedFile=f;$('preview').style.display='block';$('fileName').textContent=f.name;if(f.type.startsWith('image/')){$('previewImg').src=URL.createObjectURL(f);$('previewImg').style.display='block'}else{$('previewImg').style.display='none'}menu.style.display='none'}
-$('photoInput').onchange=e=>choose(e.target.files[0]);$('fileInput').onchange=e=>choose(e.target.files[0]);$('removeFile').onclick=()=>{selectedFile=null;$('preview').style.display='none';$('photoInput').value='';$('fileInput').value=''};
-async function send(){const text=prompt.value.trim();if(!text&&!selectedFile)return;if(selectedFile){addMsg((text?text+'\n':'')+'[Fichier joint : '+selectedFile.name+']','user');addMsg('Le fichier est bien sélectionné dans cette interface. Son analyse et sa modification nécessitent encore le raccordement du serveur : nous ferons cette étape ensuite.');$('removeFile').click();prompt.value='';resize();return}addMsg(text,'user');prompt.value='';resize();$('typing').style.display='block';try{if(imageMode){const ir=await fetch(API+'/api/image',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:text})});const idata=await ir.json();if(!ir.ok||!idata.image)throw Error(idata.error||'La génération d’image a échoué.');addMsg('Voici l’image créée par FERIDE AI.','assistant',idata.image);imageMode=false;prompt.placeholder='Écrivez votre message à FERIDE AI…';return;}const old=[...messages.querySelectorAll('.msg')].slice(-10).map(el=>({role:el.classList.contains('user')?'user':'assistant',content:el.childNodes[0]?.textContent||''}));const res=await fetch(API+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:old})});const data=await res.json();if(!res.ok)throw Error(data.error||'Erreur du serveur');const answer=data.reply||data.assistant||data.response;if(!answer)throw Error('Le serveur n’a pas renvoyé de réponse.');addMsg(answer,'assistant')}catch(e){addMsg('Je ne peux pas joindre le serveur pour le moment. '+e.message+' Vérifiez la connexion et le déploiement Cloudflare.','assistant')}finally{$('typing').style.display='none'}}
-$('sendBtn').onclick=send;prompt.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}});
-function dictate(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){alert('La dictée vocale n’est pas prise en charge par ce navigateur.');return}const r=new SR();r.lang='fr-FR';r.interimResults=false;r.onresult=e=>{prompt.value+=(prompt.value?' ':'')+e.results[0][0].transcript;resize()};r.onerror=()=>alert('La dictée vocale a rencontré un problème.');r.start()}$('micBtn').onclick=dictate;
-$('voiceBtn').onclick=()=>{if(lastAnswer)speak(lastAnswer);else alert('Envoyez d’abord un message pour écouter une réponse.')};
-$('searchBtn').onclick=()=>{const q=window.prompt('Quel mot voulez-vous rechercher dans cette discussion ?');if(!q)return;const found=[...messages.querySelectorAll('.msg')].find(el=>el.textContent.toLowerCase().includes(q.toLowerCase()));if(found){found.scrollIntoView({behavior:'smooth',block:'center'});found.style.outline='2px solid #078bff';setTimeout(()=>found.style.outline='',1800)}else alert('Aucun résultat dans cette discussion.');};
-$('historyBtn').onclick=()=>{loadHistory();messages.scrollTop=messages.scrollHeight};$('menuBtn').onclick=()=>alert('Menu FERIDE AI : les réglages et la recherche web seront ajoutés dans les prochaines étapes.');
-loadHistory();
-})();
-</script></body></html>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Navigation principale">
+      <div class="side-head">
+        <div class="brand"><span class="brand-mark">F</span><span>FERIDE AI</span></div>
+        <button class="icon-btn" id="closeSidebar" title="Fermer le menu">✕</button>
+      </div>
+      <button class="new-chat" id="newChat">＋ Nouvelle discussion</button>
+      <nav class="main-nav">
+        <button class="nav-item active" data-view="chat">✦ <span>FERIDE AI</span></button>
+        <button class="nav-item" data-view="images">▧ <span>Images</span></button>
+        <button class="nav-item" data-view="library">▤ <span>Bibliothèque personnelle</span></button>
+        <button class="nav-item" data-view="projects">▣ <span>Projets</span></button>
+        <button class="nav-item" data-view="communication">◉ <span>Communication</span></button>
+        <button class="nav-item" data-view="explore">⌕ <span>Explorer</span></button>
+      </nav>
+      <div class="side-label">Discussions récentes</div>
+      <div id="historyList" class="history-list"></div>
+      <div class="side-bottom">
+        <button class="nav-item" id="settingsBtn">⚙ <span>Paramètres</span></button>
+        <div class="user-chip"><span class="avatar">F</span><span>Mon espace FERIDE</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn mobile-only" id="openSidebar" title="Ouvrir le menu">☰</button>
+        <div class="top-title"><span class="brand-dot"></span><strong>FERIDE AI</strong><span class="online">En ligne</span></div>
+        <div class="top-actions">
+          <button class="icon-btn" id="searchBtn" title="Rechercher dans les discussions">⌕</button>
+          <div class="menu-wrap">
+            <button class="icon-btn" id="mainMenuBtn" title="Menu principal">⋯</button>
+            <div class="dropdown right" id="mainMenu">
+              <button data-action="go-chat">FERIDE AI</button>
+              <button data-action="go-images">Images</button>
+              <button data-action="go-library">Bibliothèque personnelle</button>
+              <button data-action="go-projects">Projets</button>
+              <button data-action="go-communication">Communication</button>
+              <button data-action="go-explore">Explorer</button>
+              <button data-action="settings">Paramètres</button>
+            </div>
+          </div>
+          <div class="menu-wrap">
+            <button class="icon-btn" id="chatMenuBtn" title="Options de la discussion">⋮</button>
+            <div class="dropdown right" id="chatMenu">
+              <button data-action="share">Partager la discussion</button>
+              <button data-action="pin">Épingler / Désépingler</button>
+              <button data-action="rename">Renommer</button>
+              <button data-action="project">Ajouter à un projet</button>
+              <button data-action="search-chat">Rechercher dans la discussion</button>
+              <button data-action="files">Fichiers importés</button>
+              <button data-action="accounts">Gérer les comptes</button>
+              <button data-action="translate">Traduire la discussion</button>
+              <button data-action="archive">Archiver</button>
+              <button class="danger" data-action="delete">Supprimer</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section class="view active" id="chatView">
+        <div class="chat-scroll" id="chatScroll">
+          <div class="welcome" id="welcome">
+            <div class="welcome-logo">F</div>
+            <h1>Bonjour, je suis FERIDE AI.</h1>
+            <p>Que souhaitez-vous faire aujourd'hui ? Posez une question, joignez un fichier ou démarrez une conversation vocale.</p>
+            <div class="suggestions">
+              <button class="suggestion" data-prompt="Explique-moi un sujet simplement.">✦ Expliquer un sujet</button>
+              <button class="suggestion" data-prompt="Aide-moi à créer un document professionnel.">▤ Créer un document</button>
+              <button class="suggestion" data-prompt="Aide-moi en informatique étape par étape.">⌘ Aide informatique</button>
+              <button class="suggestion" data-prompt="Aide-moi à analyser cette image.">▧ Analyser une image</button>
+            </div>
+          </div>
+          <div id="messages" class="messages"></div>
+          <div id="typing" class="typing hidden"><span></span><span></span><span></span> FERIDE AI réfléchit…</div>
+        </div>
+        <div class="composer-area">
+          <div id="attachments" class="attachments"></div>
+          <div class="composer">
+            <input id="fileInput" type="file" hidden multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.md,.ppt,.pptx">
+            <button class="composer-btn" id="attachBtn" title="Joindre des photos ou des fichiers">＋</button>
+            <textarea id="messageInput" rows="1" placeholder="Écrivez votre message…" aria-label="Votre message"></textarea>
+            <button class="composer-btn" id="dictateBtn" title="Dicter un message">🎙</button>
+            <button class="composer-btn voice-btn" id="voiceChatBtn" title="Démarrer une conversation vocale naturelle">♫</button>
+            <button class="send-btn" id="sendBtn" title="Envoyer le message">➤</button>
+          </div>
+          <div class="composer-hint" id="voiceStatus">FERIDE AI peut faire des erreurs. Vérifiez les informations importantes.</div>
+        </div>
+      </section>
+
+      <section class="view other-view" id="imagesView"><h2>Images</h2><p>Décrivez l'image que vous souhaitez créer ou joignez une photo dans une discussion pour demander une modification.</p><button class="primary" id="imageNewChat">Créer une image dans une discussion</button></section>
+      <section class="view other-view" id="libraryView"><h2>Bibliothèque personnelle</h2><p>Les fichiers joints à vos discussions apparaîtront ici sur cet appareil.</p><div id="libraryItems" class="library-items"></div></section>
+      <section class="view other-view" id="projectsView"><h2>Projets</h2><p>Organisez vos discussions par sujet.</p><button class="primary" id="createProject">＋ Créer un projet</button><div id="projectItems" class="library-items"></div></section>
+      <section class="view other-view" id="communicationView"><h2>Communication</h2><p>Espace de préparation de messages, traductions et documents de communication.</p><button class="primary" id="communicationChat">Commencer une discussion</button></section>
+      <section class="view other-view" id="exploreView"><h2>Explorer</h2><p>Utilisez FERIDE AI pour apprendre, rechercher, programmer, rédiger, analyser et créer.</p><div class="explore-grid"><div>⌘ <b>Informatique</b><small>Programmation, réseaux et systèmes</small></div><div>▤ <b>Documents</b><small>PDF, Word, Excel et synthèses</small></div><div>▧ <b>Images</b><small>Analyse et création d'images</small></div><div>◉ <b>Langues</b><small>Traduction et rédaction multilingue</small></div></div></section>
+    </main>
+  </div>
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal"><div class="modal-head"><strong id="modalTitle">FERIDE AI</strong><button class="icon-btn" id="modalClose">✕</button></div><div id="modalBody"></div></div>
+  </div>
+  <script>
+  (() => {
+    "use strict";
+    const API = (window.FERIDE_API_URL || "https://aaferide.aaferide-abdou-bb.workers.dev").replace(/\/$/, "");
+    const $ = id => document.getElementById(id);
+    const storeKey = "feride_ai_chats_v1", filesKey = "feride_ai_files_v1", projectsKey = "feride_ai_projects_v1";
+    let chats = load(storeKey, []), files = load(filesKey, []), projects = load(projectsKey, []);
+    let currentId = null, pendingFiles = [], recognition = null, continuous = false, speaking = false;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    function load(k, fallback){ try { return JSON.parse(localStorage.getItem(k)) || fallback; } catch { return fallback; } }
+    function save(){ localStorage.setItem(storeKey, JSON.stringify(chats)); localStorage.setItem(filesKey, JSON.stringify(files)); localStorage.setItem(projectsKey, JSON.stringify(projects)); }
+    function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+    function current(){ return chats.find(c=>c.id===currentId); }
+    function newChat(){ const c={id:uid(),title:"Nouvelle discussion",messages:[],pinned:false,archived:false,created:Date.now()}; chats.unshift(c); currentId=c.id; save(); render(); showView("chat"); $("messageInput").focus(); }
+    function ensureChat(){ if(!current()) newChat(); return current(); }
+    function esc(s){ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+    function render(){ renderHistory(); renderMessages(); renderLibrary(); renderProjects(); }
+    function renderHistory(){ $("historyList").innerHTML=""; chats.filter(c=>!c.archived).sort((a,b)=>(b.pinned-a.pinned)||(b.created-a.created)).forEach(c=>{ const b=document.createElement("button"); b.className="history-item"+(c.id===currentId?" selected":""); b.textContent=(c.pinned?"📌 ":"")+c.title; b.onclick=()=>{currentId=c.id;render();showView("chat");}; $("historyList").append(b); }); }
+    function renderMessages(){ const c=current(); $("messages").innerHTML=""; $("welcome").classList.toggle("hidden",!!(c&&c.messages.length)); if(!c)return; c.messages.forEach((m,i)=>{ const el=document.createElement("article"); el.className="message "+m.role; const who=m.role==="user"?"Vous":"FERIDE AI"; el.innerHTML='<div class="message-who">'+who+'</div><div class="message-content">'+esc(m.content).replace(/\n/g,"<br>")+'</div>'+(m.attachments?.length?'<div class="message-files">'+m.attachments.map(f=>"📎 "+esc(f.name)).join("<br>")+"</div>":"")+(m.role==="assistant"?'<div class="message-tools"><button data-copy="'+i+'">Copier</button><button data-pdf="'+i+'">Créer un PDF</button><button data-word="'+i+'">Exporter Word</button><button data-excel="'+i+'">Exporter Excel</button><button data-speak="'+i+'">Lire à voix haute</button></div>':""); $("messages").append(el); }); $("messages").querySelectorAll("[data-copy]").forEach(b=>b.onclick=()=>navigator.clipboard?.writeText(current().messages[+b.dataset.copy].content)); $("messages").querySelectorAll("[data-speak]").forEach(b=>b.onclick=()=>speak(current().messages[+b.dataset.speak].content,false)); $("messages").querySelectorAll("[data-pdf]").forEach(b=>b.onclick=()=>exportPdf(current().messages[+b.dataset.pdf].content)); $("messages").querySelectorAll("[data-word]").forEach(b=>b.onclick=()=>exportWord(current().messages[+b.dataset.word].content)); $("messages").querySelectorAll("[data-excel]").forEach(b=>b.onclick=()=>exportCsv(current().messages[+b.dataset.excel].content)); $("chatScroll").scrollTop=$("chatScroll").scrollHeight; }
+    function addMessage(role,content,attachments=[]){ const c=ensureChat(); c.messages.push({role,content,attachments:attachments.map(f=>({name:f.name,type:f.type}))}); if(c.title==="Nouvelle discussion"&&role==="user")c.title=content.slice(0,42)||"Fichiers importés"; c.created=Date.now(); save(); render(); }
+    function renderAttachments(){ $("attachments").innerHTML=""; pendingFiles.forEach((f,i)=>{const x=document.createElement("span");x.className="attachment-chip";x.textContent="📎 "+f.name;const r=document.createElement("button");r.textContent="×";r.onclick=()=>{pendingFiles.splice(i,1);renderAttachments();};x.append(r);$("attachments").append(x);}); }
+    function renderLibrary(){ $("libraryItems").innerHTML=files.length?files.map(f=>'<div class="library-item">📎 '+esc(f.name)+' <small>'+esc(f.date)+'</small></div>').join(""):"<p>Aucun fichier importé pour le moment.</p>"; }
+    function renderProjects(){ $("projectItems").innerHTML=projects.length?projects.map(p=>'<div class="library-item">▣ '+esc(p)+'</div>').join(""):"<p>Aucun projet pour le moment.</p>"; }
+    function showView(name){ document.querySelectorAll(".view").forEach(v=>v.classList.remove("active")); const v=$(name+"View"); if(v)v.classList.add("active"); document.querySelectorAll(".nav-item[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===name)); $("sidebar").classList.remove("open"); closeMenus(); }
+    function closeMenus(){document.querySelectorAll(".dropdown").forEach(m=>m.classList.remove("open"));}
+    function modal(title,html){$("modalTitle").textContent=title;$("modalBody").innerHTML=html;$("modalBackdrop").classList.remove("hidden");}
+    function download(name,blob){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);}
+    function exportWord(text){download("document-feride.doc",new Blob(["<html><meta charset='utf-8'><body>"+esc(text).replace(/\n/g,"<br>")+"</body></html>"],{type:"application/msword"}));}
+    function exportCsv(text){const csv="Contenu\r\n"+'"'+text.replace(/"/g,'""').replace(/\n/g,'"\\r\\n"')+'"';download("document-feride.csv",new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"}));}
+    function exportPdf(text){const w=window.open("","_blank");if(!w){alert("Autorisez les fenêtres contextuelles pour créer le PDF.");return;}w.document.write("<html><head><meta charset='utf-8'><title>FERIDE AI</title><style>body{font:14px Arial;white-space:pre-wrap;padding:35px;line-height:1.6}</style></head><body>"+esc(text)+"</body></html>");w.document.close();w.focus();setTimeout(()=>w.print(),400);}
+    async function send(){const input=$("messageInput"),text=input.value.trim();if(!text&&!pendingFiles.length)return;const attachments=[...pendingFiles];pendingFiles=[];renderAttachments();input.value="";resizeInput();addMessage("user",text||"Veuillez analyser les fichiers joints.",attachments);$("typing").classList.remove("hidden");try{const payload={messages:current().messages.map(m=>({role:m.role,content:m.content})),attachments:attachments.map(f=>({name:f.name,type:f.type}))};const r=await fetch(API+"/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});const data=await r.json();if(!r.ok||!data.success)throw new Error(data.error||"Le serveur n'a pas répondu correctement.");addMessage("assistant",data.answer||data.response||"Je n'ai pas reçu de réponse exploitable.");}catch(e){addMessage("assistant","Je n'ai pas pu joindre le serveur FERIDE AI. Vérifiez le déploiement Cloudflare et l'adresse du serveur. Détail : "+e.message);}finally{$("typing").classList.add("hidden");} }
+    function toBase64(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(",")[1]);r.onerror=reject;r.readAsDataURL(file);});}
+    function resizeInput(){const x=$("messageInput");x.style.height="auto";x.style.height=Math.min(x.scrollHeight,180)+"px";}
+    function speak(text,loop){if(!("speechSynthesis" in window)){alert("La lecture vocale n'est pas prise en charge par ce navigateur.");return;}speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang="fr-FR";u.onstart=()=>speaking=true;u.onend=()=>{speaking=false;if(loop&&continuous)startListening(true);};speechSynthesis.speak(u);}
+    function startDictation(){if(!SpeechRecognition){alert("La dictée vocale n'est pas prise en charge dans ce navigateur. Essayez Chrome sur Android.");return;}recognition=new SpeechRecognition();recognition.lang="fr-FR";recognition.interimResults=false;recognition.onresult=e=>{$("messageInput").value+=($("messageInput").value?" ":"")+e.results[0][0].transcript;resizeInput();};recognition.onerror=()=>{$("voiceStatus").textContent="La dictée vocale a rencontré un problème.";};recognition.start();}
+    function startListening(auto){if(!continuous||!SpeechRecognition){if(auto){continuous=false;return;}alert("La conversation vocale continue nécessite la reconnaissance vocale de Chrome.");return;}recognition=new SpeechRecognition();recognition.lang="fr-FR";recognition.continuous=false;recognition.interimResults=false;recognition.onresult=async e=>{const said=e.results[0][0].transcript;if(said){addMessage("user",said);await sendVoiceTurn(said);}};recognition.onerror=()=>{if(continuous)$("voiceStatus").textContent="Micro indisponible. Vérifiez l'autorisation du microphone.";};recognition.onend=()=>{if(continuous&&!speaking)setTimeout(()=>startListening(true),500);};try{recognition.start();$("voiceStatus").textContent="FERIDE AI écoute… Parlez naturellement. Appuyez sur le bouton vocal pour arrêter.";}catch{}}
+    async function sendVoiceTurn(text){$("typing").classList.remove("hidden");try{const r=await fetch(API+"/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messages:current().messages.map(m=>({role:m.role,content:m.content}))})});const d=await r.json();if(!r.ok||!d.success)throw new Error(d.error||"Erreur serveur");const answer=d.answer||d.response||"Je n'ai pas reçu de réponse.";addMessage("assistant",answer);speak(answer,true);}catch(e){addMessage("assistant","Je n'arrive pas à joindre le serveur : "+e.message);continuous=false;}finally{$("typing").classList.add("hidden");}}
+    $("sendBtn").onclick=send;$("messageInput").addEventListener("input",resizeInput);$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send();}});
+    $("attachBtn").onclick=()=>$("fileInput").click();$("fileInput").onchange=e=>{pendingFiles.push(...Array.from(e.target.files));e.target.value="";pendingFiles.forEach(f=>files.unshift({name:f.name,date:new Date().toLocaleDateString("fr-FR")}));save();renderAttachments();renderLibrary();};
+    $("dictateBtn").onclick=startDictation;$("voiceChatBtn").onclick=()=>{continuous=!continuous;if(continuous){startListening(false);}else{try{recognition?.stop();}catch{}speechSynthesis?.cancel();$("voiceStatus").textContent="Conversation vocale arrêtée.";}};$("newChat").onclick=newChat;
+    $("openSidebar").onclick=()=>$("sidebar").classList.add("open");$("closeSidebar").onclick=()=>$("sidebar").classList.remove("open");
+    $("mainMenuBtn").onclick=()=>{$("mainMenu").classList.toggle("open");$("chatMenu").classList.remove("open");};$("chatMenuBtn").onclick=()=>{$("chatMenu").classList.toggle("open");$("mainMenu").classList.remove("open");};
+    document.addEventListener("click",e=>{if(!e.target.closest(".menu-wrap"))closeMenus();});
+    document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>showView(b.dataset.view));
+    document.querySelectorAll(".suggestion").forEach(b=>b.onclick=()=>{$("messageInput").value=b.dataset.prompt;resizeInput();$("messageInput").focus();});
+    document.querySelectorAll("[data-action]").forEach(b=>b.onclick=()=>{const a=b.dataset.action,c=current();closeMenus();if(a.startsWith("go-")){showView(a.slice(3));return;}if(a==="settings"){modal("Paramètres",'<p>Interface en français. Les conversations sont enregistrées localement sur cet appareil.</p><p><button class="primary" id="clearData">Effacer toutes les données locales</button></p>');$("clearData").onclick=()=>{if(confirm("Effacer les conversations et fichiers enregistrés sur cet appareil ?")){localStorage.clear();chats=[];files=[];projects=[];currentId=null;save();render();$("modalBackdrop").classList.add("hidden");}};return;}if(!c){alert("Ouvrez ou créez d'abord une discussion.");return;}if(a==="share"){const content=c.messages.map(m=>(m.role==="user"?"Vous":"FERIDE AI")+": "+m.content).join("\n\n");if(navigator.share)navigator.share({title:c.title,text:content}).catch(()=>{});else navigator.clipboard?.writeText(content).then(()=>alert("Discussion copiée."));}if(a==="pin"){c.pinned=!c.pinned;save();render();}if(a==="rename"){const n=prompt("Nouveau nom de la discussion :",c.title);if(n?.trim()){c.title=n.trim();save();render();}}if(a==="project"){const p=prompt("Nom du projet :",projects[0]||"Mon projet");if(p?.trim()){if(!projects.includes(p.trim()))projects.push(p.trim());c.project=p.trim();save();renderProjects();alert("Discussion ajoutée au projet "+p);}}if(a==="search-chat"){const q=prompt("Mot ou expression à rechercher dans cette discussion :");if(q){const found=c.messages.filter(m=>m.content.toLowerCase().includes(q.toLowerCase()));modal("Résultats de recherche",found.length?found.map(m=>"<p><b>"+(m.role==="user"?"Vous":"FERIDE AI")+"</b><br>"+esc(m.content)+"</p>").join(""):"<p>Aucun résultat.</p>");}}if(a==="files"){const list=c.messages.flatMap(m=>m.attachments||[]);modal("Fichiers importés",list.length?list.map(f=>"<p>📎 "+esc(f.name)+"</p>").join(""):"<p>Aucun fichier joint à cette discussion.</p>");}if(a==="accounts"){modal("Gérer les comptes","<p>La gestion de plusieurs comptes n'est pas encore connectée. Cette version utilise votre espace local sur cet appareil.</p>");}if(a==="translate"){const lang=prompt("Vers quelle langue traduire ? (ex. anglais, shikomori)");if(lang){$("messageInput").value="Traduis toute cette discussion en "+lang+" :\\n"+c.messages.map(m=>m.role+": "+m.content).join("\n");showView("chat");resizeInput();}}if(a==="archive"){c.archived=true;currentId=null;save();render();if(!current())newChat();}if(a==="delete"&&confirm("Supprimer définitivement cette discussion de cet appareil ?")){chats=chats.filter(x=>x.id!==c.id);currentId=null;save();if(chats.length)currentId=chats[0].id;else newChat();render();}});
+    $("searchBtn").onclick=()=>{const q=prompt("Rechercher dans vos discussions :");if(!q)return;const matches=chats.filter(c=>c.title.toLowerCase().includes(q.toLowerCase())||c.messages.some(m=>m.content.toLowerCase().includes(q.toLowerCase())));modal("Résultats de recherche",matches.length?matches.map(c=>'<p><button class="text-link" data-openchat="'+c.id+'">'+esc(c.title)+'</button></p>').join(""):"<p>Aucune discussion trouvée.</p>");$("modalBody").querySelectorAll("[data-openchat]").forEach(b=>b.onclick=()=>{currentId=b.dataset.openchat;render();showView("chat");$("modalBackdrop").classList.add("hidden");});};
+    $("modalClose").onclick=()=>$("modalBackdrop").classList.add("hidden");$("modalBackdrop").onclick=e=>{if(e.target===$("modalBackdrop"))$("modalBackdrop").classList.add("hidden");};
+    $("createProject").onclick=()=>{const p=prompt("Nom du nouveau projet :");if(p?.trim()&&!projects.includes(p.trim())){projects.push(p.trim());save();renderProjects();}};$("imageNewChat").onclick=()=>{newChat();$("messageInput").value="Je veux créer ou modifier une image : ";resizeInput();};$("communicationChat").onclick=()=>{newChat();$("messageInput").value="Aide-moi à préparer un document de communication.";resizeInput();};
+    if(!chats.length)newChat();else{currentId=chats[0].id;render();}
+  })();
+  </script>
+</body>
+</html>
