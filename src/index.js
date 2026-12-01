@@ -122,4 +122,15 @@ export default {
         if (!result || !result.image) {
           return json({ error: "Aucune image reçue.", debug: JSON.stringify(result).slice(0, 300) }, 502);
         }
-        return json({ image: "data:image/jpeg;base64,
+        return json({ image: "data:image/jpeg;base64," + result.image });
+      } catch (e) {
+        return json({ error: "Erreur image : " + (e && e.message ? e.message : String(e)) }, 500);
+      }
+    }
+
+    if (env.ASSETS) return env.ASSETS.fetch(request);
+    return new Response("FERIDE AI est en ligne.", {
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  },
+};
