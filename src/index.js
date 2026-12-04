@@ -494,4 +494,3 @@ export default {
     return env.ASSETS.fetch(request); // l'interface : public/index.html
   },
 };
-
