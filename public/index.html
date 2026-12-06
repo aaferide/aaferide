@@ -204,11 +204,15 @@ async function callAI(message, images, history, signal){
   // Envoie le message (et les photos en base64) au Worker. Adapte les noms de champs si besoin.
   const r = await fetch(API_CHAT, {
     method:"POST", headers:{"Content-Type":"application/json"}, signal,
-    body: JSON.stringify({ message, text:message, image: images[0]||null, images, history })
+    body: JSON.stringify({
+      message, text:message, prompt:message, content:message, input:message, query:message, q:message, msg:message,
+      image: images[0]||null, images, history,
+      messages:[...history, {role:"user", content:message}]
+    })
   });
   const d = await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(d.error || d.message || ("HTTP "+r.status));
-  return d.reply || d.text || d.answer || d.response || d.message || (d.choices&&d.choices[0]&&d.choices[0].message.content) || "";
+  return d.reply || d.text || d.answer || d.response || d.output || d.result || d.content || d.message || (d.choices&&d.choices[0]&&d.choices[0].message.content) || "";
 }
 /* ================================================================================ */
 
