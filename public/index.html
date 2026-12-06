@@ -38,6 +38,7 @@ header button{background:none;border:0;color:#4aa3ff;font-size:13px;padding:6px 
 #main .s{display:none}
 #main.send .s{display:block}
 #main.send .w{display:none}
+.dl{display:inline-block;margin-top:8px;background:#22345a;color:#cfe0ff;text-decoration:none;border-radius:14px;padding:8px 14px;font-size:14px}
 /* ===== MENU LATÉRAL ===== */
 header .hb{width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;color:#cfe0ff;background:#16233d;border-radius:50%}
 header .hb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -212,7 +213,8 @@ async function callAI(message, images, history, signal){
   });
   const d = await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(d.error || d.message || ("HTTP "+r.status));
-  return d.reply || d.text || d.answer || d.response || d.output || d.result || d.content || d.message || (d.choices&&d.choices[0]&&d.choices[0].message.content) || "";
+  const t = d.reply || d.text || d.answer || d.response || d.output || d.result || d.content || d.message || (d.choices&&d.choices[0]&&d.choices[0].message.content) || "";
+  return { text:t, image:d.image||null };
 }
 /* ================================================================================ */
 
@@ -229,6 +231,17 @@ function addMsg(role, text, imgs){
   (imgs||[]).forEach(src=>{const i=document.createElement("img"); i.src=src; d.appendChild(i);});
   if(text){ d.appendChild(document.createTextNode(text)); }
   chat.appendChild(d); chat.scrollTop=chat.scrollHeight; return d;
+}
+function showAi(el, text, image){
+  el.className="msg ai"; el.textContent="";
+  if(image){
+    const i=document.createElement("img"); i.src=image; el.appendChild(i);
+    if(text) el.appendChild(document.createTextNode(text));
+    el.appendChild(document.createElement("br"));
+    const a=document.createElement("a"); a.className="dl"; a.href=image; a.download="feride-image.png"; a.textContent="⬇ Télécharger";
+    el.appendChild(a);
+  } else el.textContent=text;
+  chat.scrollTop=chat.scrollHeight;
 }
 function updateMain(){
   const has = txt.value.trim() || pending.length || pendFiles.length;
@@ -291,11 +304,12 @@ async function sendText(){
   const shown=m+(fl.length?"\n📎 "+fl.map(f=>f.name).join(", "):"");
   addMsg("user", shown, imgs); record("user", shown, imgs, fl.map(f=>f.name));
   sending=true;
-  const wait=addMsg("ai","…");
+  const wait=addMsg("ai",(imgs.length||/image|photo|cr[ée]e|g[ée]n[èe]re|dessin|affiche|logo|plage|restaurant/i.test(m))?"🎨 Je travaille sur ton image…":"…");
   try{
-    const a=await callAI(withInstr(full||"Analyse cette image."), imgs, history);
-    wait.textContent=a||"(réponse vide)"; record("ai",a);
-    history.push({role:"user",content:full},{role:"assistant",content:a});
+    const r=await callAI(withInstr(full||"Analyse cette image."), imgs, history);
+    const a=r.text||(r.image?"Voici ton image.":"(réponse vide)");
+    showAi(wait, a, r.image); record("ai",a,r.image?[r.image]:[]);
+    history.push({role:"user",content:full},{role:"assistant",content:r.image?"[image générée] "+a:a});
   }catch(err){ wait.className="msg ai err"; wait.textContent="Erreur : "+err.message; }
   sending=false; chat.scrollTop=chat.scrollHeight;
 }
@@ -485,9 +499,10 @@ async function handleVoice(text){
   addMsg("user",text); record("user",text,[]);
   V.ctrl=new AbortController();
   try{
-    const a=await callAI(withInstr(text),[],history,V.ctrl.signal);
-    history.push({role:"user",content:text},{role:"assistant",content:a});
-    addMsg("ai",a); record("ai",a,[]);
+    const r=await callAI(withInstr(text),[],history,V.ctrl.signal);
+    const a=r.text||(r.image?"Voici ton image.":"");
+    history.push({role:"user",content:text},{role:"assistant",content:r.image?"[image générée] "+a:a});
+    showAi(addMsg("ai","…"), a, r.image); record("ai",a,r.image?[r.image]:[]);
     if(V.on) speak(a);
   }catch(err){
     if(err.name==="AbortError") return;
