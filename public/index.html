@@ -2,325 +2,515 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b1220">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="stylesheet" href="/style.css">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>FERIDE AI</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{background:#0b1220;color:#e8eefc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:#0f1a2e;border-bottom:1px solid #1d2b47;flex:none}
+header h1{font-size:18px;margin:0;color:#4aa3ff;font-weight:700;flex:1}
+header button{background:none;border:0;color:#4aa3ff;font-size:13px;padding:6px 8px}
+#chat{flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:12px;-webkit-overflow-scrolling:touch}
+.hello{margin:auto;text-align:center;color:#8fa3c7}
+.hello .brain{font-size:48px}
+.msg{max-width:88%;padding:10px 14px;border-radius:18px;line-height:1.5;font-size:16px;word-wrap:break-word;white-space:pre-wrap}
+.msg.user{align-self:flex-end;background:#1f6feb;color:#fff;border-bottom-right-radius:6px}
+.msg.ai{align-self:flex-start;background:#16233d;border-bottom-left-radius:6px}
+.msg img{display:block;max-width:100%;max-height:220px;border-radius:12px;margin-bottom:8px}
+.msg.err{color:#ffb4b4}
+/* ===== BARRE DU BAS ===== */
+#bottom{flex:none;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:#0b1220}
+#previews{display:flex;gap:8px;overflow-x:auto;padding:0 4px 8px}
+#previews:empty{display:none}
+.thumb{position:relative;flex:none;width:64px;height:64px}
+.thumb img{width:100%;height:100%;object-fit:cover;border-radius:12px;border:1px solid #2a3b5f}
+.thumb button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#fff;color:#000;font-size:14px;line-height:22px;padding:0}
+#bar{display:flex;align-items:center;gap:6px;background:#16233d;border:1px solid #243557;border-radius:30px;padding:6px;width:100%}
+.ib{flex:none;width:42px;height:42px;border-radius:50%;border:0;background:transparent;color:#cfe0ff;display:flex;align-items:center;justify-content:center;padding:0}
+.ib svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#plus{background:#22345a}
+#mic.on{background:#e5484d;color:#fff}
+#txt{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#e8eefc;font-size:16px;padding:8px 4px;resize:none;max-height:120px;font-family:inherit;line-height:1.3}
+#txt::placeholder{color:#7d90b5}
+#main{flex:none;width:42px;height:42px;border-radius:50%;border:0;background:#2f6bff;color:#fff;display:flex;align-items:center;justify-content:center;padding:0}
+#main svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#main .s{display:none}
+#main.send .s{display:block}
+#main.send .w{display:none}
+/* ===== MENU LATÉRAL ===== */
+header .hb{width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;color:#cfe0ff;background:#16233d;border-radius:50%}
+header .hb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#drawer{position:fixed;inset:0;z-index:45;display:none;background:rgba(0,0,0,.55)}
+#drawer.show{display:block}
+.dbox{position:absolute;left:0;top:0;bottom:0;width:84%;max-width:360px;background:#0f1a2e;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));animation:slide .2s ease-out}
+@keyframes slide{from{transform:translateX(-100%)}}
+.dtop{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.dtop b{font-size:20px;color:#4aa3ff;flex:none}
+#dsearch{flex:1;min-width:0;background:#16233d;border:0;border-radius:20px;color:#e8eefc;padding:10px 14px;font-size:15px;outline:0}
+.ditem{display:flex;align-items:center;gap:14px;width:100%;background:none;border:0;color:#e8eefc;font-size:17px;padding:12px 4px;text-align:left}
+.ditem svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.dsep{border-top:1px solid #243557;margin:8px 0}
+#convlist{flex:1;overflow-y:auto}
+.citem{display:flex;align-items:center;gap:6px;padding:11px 4px;color:#cfe0ff;font-size:16px;border-radius:10px}
+.citem.act{background:#16233d}
+.citem span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.citem button{border:0;background:none;color:#7d90b5;font-size:18px;padding:2px 8px}
+.empty{color:#7d90b5;font-size:14px;padding:10px 4px}
+#dnew{background:#2f6bff;color:#fff;border:0;border-radius:26px;padding:14px 22px;font-size:17px;font-weight:600;align-self:flex-start;margin-top:10px}
+.modal{position:fixed;inset:0;z-index:46;background:#0b1220;display:none;flex-direction:column;padding:calc(12px + env(safe-area-inset-top)) 16px 16px}
+.modal.show{display:flex}
+.modal h2{margin:0 0 12px;font-size:19px;display:flex;align-items:center;gap:10px}
+.modal h2 button{border:0;background:none;color:#e8eefc;font-size:24px}
+#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;overflow-y:auto}
+#grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}
+#instr{flex:1;background:#16233d;border:1px solid #243557;border-radius:14px;color:#e8eefc;padding:12px;font-size:16px;font-family:inherit;resize:none;outline:0}
+#isave{margin-top:12px;background:#2f6bff;color:#fff;border:0;border-radius:24px;padding:13px;font-size:17px;font-weight:600}
+.xcard{background:#16233d;border:0;border-radius:16px;color:#e8eefc;padding:16px 12px;text-align:left;font-size:15px;line-height:1.35}
+.xcard b{display:block;font-size:26px;margin-bottom:6px}
+.bigbtn{background:#2f6bff;color:#fff;border:0;border-radius:22px;padding:12px 18px;font-size:16px;font-weight:600;margin:6px 0 12px}
+/* ===== FEUILLE DU BOUTON + ===== */
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;display:none;align-items:flex-end}
+#sheet.show{display:flex}
+.sbox{width:100%;background:#101b31;border-radius:28px 28px 0 0;padding:10px 16px calc(20px + env(safe-area-inset-bottom));animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(100%)}}
+.grab{width:48px;height:5px;border-radius:3px;background:#2b3d62;margin:0 auto 14px}
+.shead{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+.shead button{width:40px;height:40px;border:0;background:none;color:#e8eefc;font-size:24px}
+.shead span{font-size:18px;font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.card{background:#16233d;border:0;border-radius:18px;color:#e8eefc;padding:16px 6px;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:15px}
+.card i{width:50px;height:50px;border-radius:50%;background:#22345a;display:flex;align-items:center;justify-content:center}
+.card svg{width:26px;height:26px;fill:none;stroke:#e8eefc;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.chip{flex:none;display:flex;align-items:center;gap:6px;background:#22345a;border-radius:14px;padding:0 10px;height:40px;align-self:center;font-size:13px;max-width:180px}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip button{border:0;background:none;color:#fff;font-size:18px;padding:0}
+/* ===== MODE VOIX ===== */
+#voice{position:fixed;inset:0;background:#070d19;z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:20px}
+#voice.show{display:flex}
+#orb{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#8cc4ff,#2f6bff 60%,#1637a8);transition:transform .2s}
+#orb.listening{animation:pulse 1.6s ease-in-out infinite}
+#orb.thinking{animation:spin 1s linear infinite;filter:saturate(.6)}
+#orb.speaking{animation:talk .6s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.12)}}
+@keyframes talk{0%,100%{transform:scale(1)}50%{transform:scale(1.25)}}
+@keyframes spin{to{transform:rotate(360deg) scale(.9)}}
+#vstate{font-size:18px;color:#cfe0ff;min-height:24px}
+#vtext{color:#8fa3c7;font-size:15px;text-align:center;max-width:90%;min-height:40px}
+#vend{width:64px;height:64px;border-radius:50%;border:0;background:#fff;color:#000;font-size:28px}
+</style>
 </head>
 <body>
-<div id="shade" onclick="closeMenu()"></div>
-<aside id="menu">
-  <h2>FERIDE AI</h2>
-  <button onclick="newChat()">Nouvelle discussion</button>
-  <button onclick="closeMenu()">FERIDE AI</button>
-  <button onclick="hint('Images : écris « génère une image de plage », ou ajoute une photo avec + puis décris la modification (ex. : mets-moi dans un décor de plage).')">Images</button>
-  <button onclick="showLibrary()">Bibliothèque personnelle</button>
-  <button onclick="hint('Projets : bientôt.')">Projets</button>
-  <button onclick="hint('Communication : bientôt.')">Communication</button>
-  <button onclick="hint('Explorer : bientôt.')">Explorer</button>
-  <button onclick="hint('Paramètres : bientôt.')">Paramètres</button>
-  <button onclick="exportData()">Mon espace (exporter)</button>
-  <button class="danger" onclick="clearAll()">Supprimer mes données</button>
-</aside>
-
 <header>
-  <button id="burger" onclick="toggleMenu()" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-  <span>FERIDE AI</span>
+  <button class="hb" id="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h10"/></svg></button>
+  <h1>FERIDE AI</h1>
+  <button class="hb" id="newchat" aria-label="Nouvelle conversation"><svg viewBox="0 0 24 24"><path d="M12 20h8M16 4l4 4-11 11H5v-4z"/></svg></button>
 </header>
 
-<main id="chat"></main>
-<div id="preview"></div>
-
-<footer>
-  <button id="bAdd" aria-label="Ajouter photos et fichiers"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-  <input type="file" id="file" hidden accept="image/*,.txt,.csv,.js,.py,.html,.css,.php,.java,.c,.cpp,.json,.md">
-  <div id="box">
-    <input id="input" placeholder="Écris ton message…" autocomplete="off">
-    <button id="bMic" aria-label="Dictée"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+<div id="drawer">
+  <div class="dbox">
+    <div class="dtop"><b>FERIDE AI</b><input id="dsearch" type="search" placeholder="Rechercher"></div>
+    <button class="ditem" id="dimg"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>Images</button>
+    <button class="ditem" id="dlib"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>Bibliothèque</button>
+    <button class="ditem" id="dperso"><svg viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg>Personnaliser</button>
+    <button class="ditem" id="dproj"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projets</button>
+    <button class="ditem" id="dexp"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 2.5l4 4-4 4-4-4z"/></svg>Explorer</button>
+    <div class="dsep"></div>
+    <div id="convlist"></div>
+    <button id="dnew">✎ Nouvelle discussion</button>
   </div>
-  <button id="bMain" aria-label="Envoyer ou parler">
-    <svg class="ic-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>
-    <svg class="ic-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-  </button>
-</footer>
+</div>
+
+<div class="modal" id="mimg">
+  <h2><button data-close="mimg">←</button>Images</h2>
+  <div id="grid"></div>
+</div>
+<div class="modal" id="mlib">
+  <h2><button data-close="mlib">←</button>Bibliothèque</h2>
+  <div id="liblist" style="overflow-y:auto"></div>
+</div>
+<div class="modal" id="mproj">
+  <h2><button data-close="mproj">←</button>Projets</h2>
+  <div id="projbody" style="overflow-y:auto"></div>
+</div>
+<div class="modal" id="mexp">
+  <h2><button data-close="mexp">←</button>Explorer</h2>
+  <div id="expgrid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;overflow-y:auto"></div>
+</div>
+<div class="modal" id="mperso">
+  <h2><button data-close="mperso">←</button>Personnaliser</h2>
+  <p style="color:#8fa3c7;margin:0 0 10px;font-size:14px">Dis à FERIDE AI comment répondre (ton nom, ton style, ta langue…). C'est ajouté au début de chaque nouvelle conversation.</p>
+  <textarea id="instr" placeholder="Ex : Je m'appelle Feride. Réponds en français, de façon simple et complète."></textarea>
+  <button id="isave">Enregistrer</button>
+</div>
+
+<div id="chat"><div class="hello" id="hello"><div class="brain">🧠</div><p>Bonjour ! Je suis FERIDE AI.</p></div></div>
+
+<div id="bottom">
+  <div id="previews"></div>
+  <div id="bar">
+    <button class="ib" id="plus" aria-label="Ajouter des photos">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <textarea id="txt" rows="1" placeholder="Écris ton message…"></textarea>
+    <button class="ib" id="mic" aria-label="Dicter">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <button id="main" aria-label="Conversation vocale / Envoyer">
+      <svg class="w" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>
+      <svg class="s" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    </button>
+  </div>
+  <input type="file" id="fCam" accept="image/*" capture="environment" hidden>
+  <input type="file" id="fPhoto" accept="image/*" multiple hidden>
+  <input type="file" id="fAny" accept="image/*,.txt,.md,.csv,.json,.js,.html,.css,.py,.xml,.log,.java,.cs,.php,.sql,text/*" multiple hidden>
+</div>
+
+<div id="sheet">
+  <div class="sbox">
+    <div class="grab"></div>
+    <div class="shead"><button id="sclose" aria-label="Fermer">✕</button><span>Ajouter à la conversation</span></div>
+    <div class="cards">
+      <button class="card" data-in="fCam"><i><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></i>Appareil photo</button>
+      <button class="card" data-in="fPhoto"><i><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg></i>Photos</button>
+      <button class="card" data-in="fAny"><i><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-5M9.5 14.5L12 12l2.5 2.5"/></svg></i>Fichiers</button>
+    </div>
+  </div>
+</div>
 
 <div id="voice">
-  <div id="vBrand">FERIDE AI</div>
-  <button id="vClose" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  <div id="orb">
-    <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
-    <div class="orbit">
-      <i><svg viewBox="0 0 24 24"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg></i>
-      <i><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg></i>
-      <i><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7.5 7.5l3 8M16.5 9.5l-3 7M8 6h8"/></svg></i>
-    </div>
-    <div class="core">🧠</div>
-  </div>
-  <div id="vStatus">Je t'écoute…</div>
-  <div id="vText"></div>
+  <div id="orb" class="listening"></div>
+  <div id="vstate">Je t'écoute…</div>
+  <div id="vtext"></div>
+  <button id="vend" aria-label="Terminer">✕</button>
 </div>
 
 <script>
-const $ = (id) => document.getElementById(id);
-const LANG = "fr-FR";
+/* Nettoyage : supprime l'ancien service worker et les anciens caches (évite l'ancienne interface) */
+(async()=>{
+  try{
+    if("serviceWorker" in navigator){
+      const regs=await navigator.serviceWorker.getRegistrations();
+      let had=regs.length>0;
+      for(const r of regs) await r.unregister();
+      if("caches" in window){ const keys=await caches.keys(); had=had||keys.length>0; for(const k of keys) await caches.delete(k); }
+      if(had && !sessionStorage.getItem("feride_clean")){ sessionStorage.setItem("feride_clean","1"); location.reload(); }
+    }
+  }catch(e){}
+})();
+/* ============ RÉGLAGES : adapte seulement cette partie à ton Worker ============ */
+const API_CHAT = "/api/chat";
+async function callAI(message, images, history, signal){
+  // Envoie le message (et les photos en base64) au Worker. Adapte les noms de champs si besoin.
+  const r = await fetch(API_CHAT, {
+    method:"POST", headers:{"Content-Type":"application/json"}, signal,
+    body: JSON.stringify({ message, text:message, image: images[0]||null, images, history })
+  });
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error || d.message || ("HTTP "+r.status));
+  return d.reply || d.text || d.answer || d.response || d.message || (d.choices&&d.choices[0]&&d.choices[0].message.content) || "";
+}
+/* ================================================================================ */
+
+const $ = id => document.getElementById(id);
+const chat=$("chat"), txt=$("txt"), main=$("main"), previews=$("previews");
+let history=[], pending=[], pendFiles=[];   // pending = photos en attente d'envoi (dataURL)
+const TTS = window.speechSynthesis || {cancel(){},speak(){},getVoices(){return [];}};
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const ICON_COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
-const ICON_SPK = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>';
-// Avec une photo jointe : modification par défaut, sauf si on demande de décrire/analyser
-const ANALYZE = /(décris|decris|décrire|analyse|que vois|qu'est|c'est quoi|explique|\blis\b|lire|traduis|combien|identifie|dis-moi ce)/i;
-const WANT_IMG = /(génère|genere|crée|cree|dessine|fais).{0,30}(image|photo|paysage|plage|dessin|logo)/i;
 
-let history = [];
-try { history = JSON.parse(localStorage.getItem("fa_hist") || "[]"); } catch (e) {}
-let attach = null, busy = false, voiceOn = false, rec = null, dict = null;
+/* ---------- affichage ---------- */
+function addMsg(role, text, imgs){
+  const h=$("hello"); if(h) h.remove();
+  const d=document.createElement("div"); d.className="msg "+role;
+  (imgs||[]).forEach(src=>{const i=document.createElement("img"); i.src=src; d.appendChild(i);});
+  if(text){ d.appendChild(document.createTextNode(text)); }
+  chat.appendChild(d); chat.scrollTop=chat.scrollHeight; return d;
+}
+function updateMain(){
+  const has = txt.value.trim() || pending.length || pendFiles.length;
+  main.classList.toggle("send", !!has);
+}
+txt.addEventListener("input",()=>{ txt.style.height="auto"; txt.style.height=Math.min(txt.scrollHeight,120)+"px"; updateMain(); });
 
-function save() { try { localStorage.setItem("fa_hist", JSON.stringify(history.slice(-200))); } catch (e) {} }
-function clean(t) { return String(t).replace(/[*#_`]/g, ""); }
-function upd() { $("bMain").classList.toggle("has", !!$("input").value.trim() || !!attach); }
-
-function fmt(p, text) {
-  text.split(/(\*\*[^*]+\*\*)/g).forEach((s) => {
-    if (/^\*\*[^*]+\*\*$/.test(s)) {
-      const b = document.createElement("strong");
-      b.textContent = s.slice(2, -2); p.appendChild(b);
-    } else p.appendChild(document.createTextNode(s));
+/* ---------- bouton + : photos avec aperçu ---------- */
+const sheet=$("sheet");
+$("plus").onclick=()=>sheet.classList.add("show");
+$("sclose").onclick=()=>sheet.classList.remove("show");
+sheet.addEventListener("click",e=>{ if(e.target===sheet) sheet.classList.remove("show"); });
+document.querySelectorAll(".card").forEach(c=>c.onclick=()=>{ sheet.classList.remove("show"); $(c.dataset.in).click(); });
+["fCam","fPhoto","fAny"].forEach(id=>{
+  $(id).onchange=async e=>{
+    for(const f of e.target.files){
+      if(f.type.startsWith("image/")) pending.push(await shrink(f));
+      else if(f.type.startsWith("text/") || /\.(txt|md|csv|json|js|html|css|py|xml|log|java|cs|php|sql)$/i.test(f.name)){
+        pendFiles.push({name:f.name, text:(await f.text()).slice(0,30000)});
+      } else alert("Ce type de fichier n'est pas encore pris en charge : "+f.name);
+    }
+    e.target.value=""; renderPreviews(); updateMain();
+  };
+});
+function shrink(file){
+  return new Promise(res=>{
+    const img=new Image(), url=URL.createObjectURL(file);
+    img.onload=()=>{
+      const m=1280, k=Math.min(1, m/Math.max(img.width,img.height));
+      const c=document.createElement("canvas"); c.width=img.width*k; c.height=img.height*k;
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg",.85));
+    };
+    img.src=url;
+  });
+}
+function renderPreviews(){
+  previews.innerHTML="";
+  pending.forEach((src,i)=>{
+    const t=document.createElement("div"); t.className="thumb";
+    t.innerHTML='<img src="'+src+'"><button aria-label="Retirer">×</button>';
+    t.querySelector("button").onclick=()=>{pending.splice(i,1); renderPreviews(); updateMain();};
+    previews.appendChild(t);
+  });
+  pendFiles.forEach((f,i)=>{
+    const c=document.createElement("div"); c.className="chip";
+    c.innerHTML='<span>📎 '+f.name.replace(/</g,"&lt;")+'</span><button aria-label="Retirer">×</button>';
+    c.querySelector("button").onclick=()=>{pendFiles.splice(i,1); renderPreviews(); updateMain();};
+    previews.appendChild(c);
   });
 }
 
-function addActions(d, text) {
-  const a = document.createElement("div");
-  a.className = "acts";
-  const c = document.createElement("button");
-  c.innerHTML = ICON_COPY; c.setAttribute("aria-label", "Copier");
-  c.onclick = () => { try { navigator.clipboard.writeText(text); } catch (e) {} };
-  const s = document.createElement("button");
-  s.innerHTML = ICON_SPK; s.setAttribute("aria-label", "Lire à voix haute");
-  s.onclick = () => speakOnce(text);
-  a.appendChild(c); a.appendChild(s); d.appendChild(a);
+/* ---------- envoi texte (réponse écrite = PAS lue à voix haute) ---------- */
+let sending=false;
+async function sendText(){
+  const m=txt.value.trim(), imgs=pending.slice(), fl=pendFiles.slice();
+  if((!m && !imgs.length && !fl.length) || sending) return;
+  txt.value=""; txt.style.height="auto"; pending=[]; pendFiles=[]; renderPreviews(); updateMain();
+  const full=m+fl.map(f=>"\n\n[Fichier : "+f.name+"]\n"+f.text).join("");
+  const shown=m+(fl.length?"\n📎 "+fl.map(f=>f.name).join(", "):"");
+  addMsg("user", shown, imgs); record("user", shown, imgs, fl.map(f=>f.name));
+  sending=true;
+  const wait=addMsg("ai","…");
+  try{
+    const a=await callAI(withInstr(full||"Analyse cette image."), imgs, history);
+    wait.textContent=a||"(réponse vide)"; record("ai",a);
+    history.push({role:"user",content:full},{role:"assistant",content:a});
+  }catch(err){ wait.className="msg ai err"; wait.textContent="Erreur : "+err.message; }
+  sending=false; chat.scrollTop=chat.scrollHeight;
 }
-
-function add(role, text, img, plain) {
-  const w = document.querySelector(".welcome");
-  if (w) w.remove();
-  const d = document.createElement("div");
-  d.className = "msg " + role;
-  if (img) {
-    const i = document.createElement("img");
-    i.src = img; d.appendChild(i);
-    if (role === "ai") {
-      const l = document.createElement("a");
-      l.href = img; l.download = "feride-ai.png"; l.className = "dl"; l.textContent = "Télécharger l'image";
-      d.appendChild(l);
-    }
-  }
-  if (text) {
-    const p = document.createElement("p");
-    if (role === "ai") fmt(p, text); else p.textContent = text;
-    d.appendChild(p);
-  }
-  if (role === "ai" && text && !plain) addActions(d, text);
-  $("chat").appendChild(d);
-  $("chat").scrollTop = $("chat").scrollHeight;
-  return d;
+/* ---------- conversations enregistrées + menu ---------- */
+const KEY="feride_convs", HELLO='<div class="hello" id="hello"><div class="brain">🧠</div><p>Bonjour ! Je suis FERIDE AI.</p></div>';
+let convs=[]; try{ convs=JSON.parse(localStorage.getItem(KEY)||"[]"); }catch(e){}
+let conv=null, curProj=null, projects=[];
+try{ projects=JSON.parse(localStorage.getItem("feride_proj")||"[]"); }catch(e){}
+const saveProj=()=>localStorage.setItem("feride_proj",JSON.stringify(projects));
+function persist(){
+  try{ localStorage.setItem(KEY,JSON.stringify(convs)); }
+  catch(e){ for(const c of convs.slice().reverse()){ c.msgs.forEach(m=>delete m.imgs); try{ localStorage.setItem(KEY,JSON.stringify(convs)); return; }catch(_){} } }
 }
-
-function welcome() {
-  const w = document.createElement("div");
-  w.className = "welcome";
-  w.innerHTML = '<div class="brain">🧠</div><h1>Bonjour, je suis FERIDE AI.</h1><p>Comment puis-je t\'aider ?</p>';
-  [["Expliquer un sujet", "Explique-moi un sujet : "], ["Créer un document", "Crée un document : "],
-   ["Aide informatique", "J'ai un problème informatique : "], ["Analyser une image", "Analyse cette image : "]]
-    .forEach(([t, v]) => {
-      const b = document.createElement("button");
-      b.textContent = t;
-      b.onclick = () => { $("input").value = v; upd(); $("input").focus(); if (t === "Analyser une image") $("file").click(); };
-      w.appendChild(b);
-    });
-  $("chat").appendChild(w);
+function thumb(src){
+  return new Promise(res=>{
+    const i=new Image();
+    i.onload=()=>{ const k=Math.min(1,320/Math.max(i.width,i.height)); const c=document.createElement("canvas"); c.width=i.width*k; c.height=i.height*k; c.getContext("2d").drawImage(i,0,0,c.width,c.height); res(c.toDataURL("image/jpeg",.7)); };
+    i.onerror=()=>res(""); i.src=src;
+  });
 }
-
-function renderAll() {
-  $("chat").innerHTML = "";
-  if (!history.length) return welcome();
-  history.forEach((m) => add(m.role === "user" ? "user" : "ai", m.content, null, m.noapi));
+async function record(role,text,imgs,files){
+  if(!conv){ conv={pid:curProj,id:Date.now().toString(36),title:(text||"Photo").trim().slice(0,40)||"Photo",ts:Date.now(),msgs:[]}; convs.unshift(conv); }
+  const c=conv, th=[]; for(const s of (imgs||[])) th.push(await thumb(s));
+  c.msgs.push({role,text,imgs:th.filter(Boolean),files:files||[]}); c.ts=Date.now(); persist(); renderList();
+function mk(tag,cls,txt){ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+function show(id){ closeDrawer(); $(id).classList.add("show"); }
+/* Bibliothèque : tous les fichiers envoyés */
+$("dlib").onclick=()=>{
+  const b=$("liblist"); b.innerHTML=""; let n=0;
+  convs.forEach(c=>c.msgs.forEach(m=>(m.files||[]).forEach(f=>{
+    n++; const d=mk("div","citem"); d.append(mk("span",null,"📎 "+f+"  ·  "+c.title));
+    d.onclick=()=>{ $("mlib").classList.remove("show"); openConv(c); }; b.appendChild(d);
+  })));
+  if(!n) b.appendChild(mk("div","empty","Les fichiers que tu envoies avec + apparaîtront ici."));
+  show("mlib");
+};
+/* Projets */
+function showProjects(){
+  const b=$("projbody"); b.innerHTML="";
+  const add=mk("button","bigbtn","＋ Nouveau projet");
+  add.onclick=()=>{ const n=(prompt("Nom du projet ?")||"").trim(); if(!n) return; projects.push({id:Date.now().toString(36),name:n}); saveProj(); showProjects(); };
+  b.appendChild(add);
+  if(!projects.length) b.appendChild(mk("div","empty","Un projet regroupe plusieurs conversations sur le même sujet."));
+  projects.forEach(p=>{
+    const k=convs.filter(c=>c.pid===p.id).length;
+    const d=mk("div","citem"); const t=mk("span",null,"📁 "+p.name+" ("+k+")"); t.onclick=()=>showProj(p);
+    const x=mk("button",null,"✕"); x.onclick=()=>{ if(!confirm("Supprimer ce projet ? Les conversations sont gardées.")) return; convs.forEach(c=>{ if(c.pid===p.id) c.pid=null; }); projects=projects.filter(z=>z!==p); saveProj(); persist(); showProjects(); };
+    d.append(t,x); b.appendChild(d);
+  });
 }
-
-function toggleMenu() { $("menu").classList.toggle("open"); $("shade").classList.toggle("on", $("menu").classList.contains("open")); }
-function closeMenu() { $("menu").classList.remove("open"); $("shade").classList.remove("on"); }
-function hint(t) { closeMenu(); add("ai", t, null, true); }
-function newChat() { history = []; save(); renderAll(); closeMenu(); }
-function showLibrary() { closeMenu(); add("ai", "Bibliothèque : " + history.length + " messages dans cette discussion.", null, true); }
-function exportData() {
-  const b = new Blob([JSON.stringify(history)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(b); a.download = "feride-ai-donnees.json"; a.click();
-  closeMenu();
+function showProj(p){
+  const b=$("projbody"); b.innerHTML="";
+  const back=mk("button","bigbtn","← Tous les projets"); back.onclick=showProjects;
+  const nw=mk("button","bigbtn","✎ Nouvelle discussion dans « "+p.name+" »"); nw.onclick=()=>{ $("mproj").classList.remove("show"); newChat(p.id); };
+  b.append(back,nw);
+  const list=convs.filter(c=>c.pid===p.id);
+  if(!list.length) b.appendChild(mk("div","empty","Aucune conversation dans ce projet."));
+  list.forEach(c=>{ const d=mk("div","citem"); const t=mk("span",null,c.title); t.onclick=()=>{ $("mproj").classList.remove("show"); openConv(c); }; d.appendChild(t); b.appendChild(d); });
 }
-function clearAll() {
-  if (confirm("Supprimer toutes tes données locales ?")) { localStorage.removeItem("fa_hist"); history = []; renderAll(); closeMenu(); }
-}
-
-// ---- Pièces jointes ----
-function clearPreview() { $("preview").textContent = ""; upd(); }
-async function prepImage(f) {
-  const url = URL.createObjectURL(f);
-  const img = new Image();
-  img.src = url;
-  await img.decode();
-  const s = Math.min(1, 1024 / Math.max(img.width, img.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
-  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
-  URL.revokeObjectURL(url);
-  const u = c.toDataURL("image/jpeg", 0.85);
-  return { data: u.split(",")[1], url: u };
-}
-$("bAdd").onclick = () => $("file").click();
-$("file").addEventListener("change", async (e) => {
-  const f = e.target.files[0];
-  e.target.value = "";
-  if (!f) return;
-  try {
-    if (f.type.startsWith("image/")) {
-      const p = await prepImage(f);
-      attach = { type: "image", data: p.data, url: p.url, name: f.name };
-    } else if (/\.(txt|csv|js|py|html|css|php|java|c|cpp|json|md)$/i.test(f.name)) {
-      attach = { type: "text", data: (await f.text()).slice(0, 12000), name: f.name };
-    } else {
-      return hint("Ce format (PDF, DOCX…) n'est pas encore lu. C'est une prochaine étape.");
-    }
-  } catch (err) { return hint("Impossible de lire ce fichier : " + err.message); }
-  $("preview").textContent = "Pièce jointe : " + attach.name + "  ✕ (toucher pour retirer)";
-  $("preview").onclick = () => { attach = null; clearPreview(); };
-  upd();
+$("dproj").onclick=()=>{ showProjects(); show("mproj"); };
+/* Explorer : démarrages rapides */
+const IDEAS=[
+ ["💡","Expliquer un sujet","Explique-moi simplement, étape par étape : "],
+ ["📄","Créer un document","Aide-moi à rédiger un document professionnel sur : "],
+ ["💻","Aide informatique","J'ai un problème informatique : "],
+ ["🖼️","Analyser une image","Analyse l'image que je vais envoyer et dis-moi ce que tu vois."],
+ ["🌍","Traduire","Traduis ce texte en français, puis en anglais : "],
+ ["✉️","Écrire un message","Écris un message poli et clair pour : "]
+];
+const eg=$("expgrid");
+IDEAS.forEach(([ic,t,pr])=>{
+  const c=mk("button","xcard"); const b=mk("b",null,ic); c.append(b,document.createTextNode(t));
+  c.onclick=()=>{ $("mexp").classList.remove("show"); newChat(); txt.value=pr; txt.dispatchEvent(new Event("input")); txt.focus(); };
+  eg.appendChild(c);
 });
-
-// ---- Envoi ----
-async function api(path, body) {
-  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  let j = {};
-  try { j = await r.json(); } catch (e) {}
-  if (!r.ok || j.error) throw new Error(j.error || "Erreur serveur (" + r.status + ")");
-  return j;
+$("dexp").onclick=()=>show("mexp");
 }
+function withInstr(t){
+  const ins=localStorage.getItem("feride_instr")||"";
+  return (ins && history.length===0) ? "[Instructions de l'utilisateur : "+ins+"]\n\n"+t : t;
+}
+const dr=$("drawer");
+function openDrawer(){ renderList($("dsearch").value); dr.classList.add("show"); }
+function closeDrawer(){ dr.classList.remove("show"); }
+$("menu").onclick=openDrawer;
+dr.addEventListener("click",e=>{ if(e.target===dr) closeDrawer(); });
+function newChat(pid){ conv=null; curProj=pid||null; history=[]; pending=[]; pendFiles=[]; renderPreviews(); updateMain(); chat.innerHTML=HELLO; closeDrawer(); }
+$("newchat").onclick=()=>newChat(); $("dnew").onclick=()=>newChat();
+function openConv(c){
+  conv=c; curProj=c.pid||null; chat.innerHTML="";
+  c.msgs.forEach(m=>addMsg(m.role,m.text,m.imgs));
+  history=c.msgs.map(m=>({role:m.role==="ai"?"assistant":"user",content:m.text}));
+  closeDrawer();
+}
+function renderList(q){
+  q=(q||"").toLowerCase(); const box=$("convlist"); box.innerHTML="";
+  const list=convs.filter(c=>!q||c.title.toLowerCase().includes(q)||c.msgs.some(m=>(m.text||"").toLowerCase().includes(q)));
+  if(!list.length){ box.innerHTML='<div class="empty">'+(q?"Aucun résultat":"Tes conversations s'enregistrent ici automatiquement.")+'</div>'; return; }
+  list.forEach(c=>{
+    const d=document.createElement("div"); d.className="citem"+(conv&&conv.id===c.id?" act":"");
+    const t=document.createElement("span"); t.textContent=c.title; t.onclick=()=>openConv(c);
+    const x=document.createElement("button"); x.textContent="✕"; x.setAttribute("aria-label","Supprimer");
+    x.onclick=()=>{ if(!confirm("Supprimer cette conversation ?")) return; convs=convs.filter(z=>z!==c); if(conv===c) newChat(); persist(); renderList($("dsearch").value); };
+    d.append(t,x); box.appendChild(d);
+  });
+}
+$("dsearch").addEventListener("input",e=>renderList(e.target.value));
+document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).classList.remove("show"));
+$("dimg").onclick=()=>{
+  const g=$("grid"); g.innerHTML=""; let n=0;
+  convs.forEach(c=>c.msgs.forEach(m=>(m.imgs||[]).forEach(src=>{ const i=document.createElement("img"); i.src=src; g.appendChild(i); n++; })));
+  if(!n) g.innerHTML='<div class="empty" style="grid-column:1/-1">Les photos que tu envoies apparaîtront ici.</div>';
+  closeDrawer(); $("mimg").classList.add("show");
+};
+$("dperso").onclick=()=>{ $("instr").value=localStorage.getItem("feride_instr")||""; closeDrawer(); $("mperso").classList.add("show"); };
+$("isave").onclick=()=>{ localStorage.setItem("feride_instr",$("instr").value.trim()); $("mperso").classList.remove("show"); };
+renderList();
 
-async function send(text, fromVoice) {
-  text = (text || "").trim();
-  if (busy) return;
-  if (!text && attach) text = attach.type === "image" ? "Décris cette image." : "Analyse ce fichier.";
-  if (!text) return;
-  busy = true;
-  $("input").value = "";
-  const a = attach; attach = null; clearPreview();
-  if (fromVoice && voiceOn) vstate("think", text);
-  const label = text + (a && a.type === "text" ? " [" + a.name + "]" : "");
-  history.push({ role: "user", content: label });
-  add("user", label, a && a.type === "image" ? a.url : null);
-  const wait = add("ai", "…", null, true);
-  let answer = "", ok = true;
-  try {
-    if (a && a.type === "image" && !ANALYZE.test(text)) {
-      const j = await api("/api/edit", { prompt: text, image: a.data });
-      wait.remove(); add("ai", "", "data:" + j.mime + ";base64," + j.image);
-      history.push({ role: "assistant", content: "[Image modifiée]", noapi: true });
-      answer = "Voici ton image modifiée.";
-    } else if (!a && WANT_IMG.test(text)) {
-      const j = await api("/api/image", { prompt: text });
-      wait.remove(); add("ai", "", "data:" + j.mime + ";base64," + j.image);
-      history.push({ role: "assistant", content: "[Image générée]", noapi: true });
-      answer = "Voici l'image générée.";
-    } else {
-      const msgs = history.filter((m) => !m.noapi).slice(-12).map((m) => ({ role: m.role, content: m.content }));
-      if (a && a.type === "text") msgs[msgs.length - 1].content += "\n\nFichier " + a.name + " :\n" + a.data;
-      const j = await api("/api/chat", { messages: msgs, image: a && a.type === "image" ? a.data : undefined });
-      wait.remove(); add("ai", j.reply);
-      history.push({ role: "assistant", content: j.reply });
-      answer = j.reply;
+/* ---------- micro : dictée (remplit le champ, on envoie avec le bouton bleu) ---------- */
+let dict=null;
+$("mic").onclick=()=>{
+  if(!SR){ alert("La dictée n'est pas supportée par ce navigateur (utilise Chrome)."); return; }
+  if(dict){ dict.stop(); return; }
+  const base=txt.value ? txt.value+" " : "";
+  dict=new SR(); dict.lang="fr-FR"; dict.interimResults=true; dict.continuous=true;
+  dict.onresult=e=>{
+    let s=""; for(let i=0;i<e.results.length;i++) s+=e.results[i][0].transcript;
+    txt.value=base+s; txt.dispatchEvent(new Event("input"));
+  };
+  dict.onend=()=>{ dict=null; $("mic").classList.remove("on"); };
+  dict.onerror=()=>{};
+  dict.start(); $("mic").classList.add("on");
+};
+
+/* ---------- bouton bleu : envoyer OU conversation vocale ---------- */
+main.onclick=()=>{ if(main.classList.contains("send")) sendText(); else startVoice(); };
+txt.addEventListener("keydown",e=>{ if(e.key==="Enter" && !e.shiftKey && !/Android|iPhone/i.test(navigator.userAgent)){ e.preventDefault(); sendText(); }});
+
+/* ========== CONVERSATION VOCALE NATURELLE ==========
+   Il écoute tout seul, répond tout seul, et s'arrête si tu l'interromps. */
+const V={on:false,state:"listening",rec:null,ctrl:null,spoken:"",queue:[]};
+function setState(s,label){
+  V.state=s; $("orb").className=s;
+  $("vstate").textContent=label||({listening:"Je t'écoute…",thinking:"Je réfléchis…",speaking:"Je parle…"})[s];
+}
+function startVoice(){
+  if(!SR){ alert("La conversation vocale nécessite Chrome sur Android."); return; }
+  if(dict) dict.stop();
+  V.on=true; $("voice").classList.add("show"); $("vtext").textContent="";
+  setState("listening"); listen();
+}
+function stopVoice(){
+  V.on=false; $("voice").classList.remove("show");
+  try{V.rec&&V.rec.abort();}catch(e){} V.rec=null;
+  if(V.ctrl) V.ctrl.abort(); stopSpeak();
+}
+$("vend").onclick=stopVoice;
+
+function listen(){
+  if(!V.on) return;
+  const r=new SR(); V.rec=r; r.lang="fr-FR"; r.interimResults=true; r.continuous=false;
+  r.onresult=e=>{
+    let txtAll="", fin=false;
+    for(let i=e.resultIndex;i<e.results.length;i++){ txtAll+=e.results[i][0].transcript; if(e.results[i].isFinal) fin=true; }
+    txtAll=txtAll.trim(); if(!txtAll) return;
+    // Interruption : l'utilisateur parle pendant que l'IA réfléchit ou parle
+    if(V.state==="speaking" || V.state==="thinking"){
+      if(isEcho(txtAll)) return;            // ignore l'écho de sa propre voix
+      if(V.ctrl) V.ctrl.abort();
+      stopSpeak(); setState("listening");
     }
-  } catch (e) {
-    ok = false;
-    wait.remove(); answer = "Erreur : " + e.message; add("ai", answer, null, true);
-  }
-  save(); busy = false;
-  if (voiceOn) {
-    if (fromVoice && ok) speak(answer);
-    else { listen(); if (!ok) vstate("listen", answer); }
-  }
-}
-
-$("input").addEventListener("input", upd);
-$("input").addEventListener("keydown", (e) => { if (e.key === "Enter") send($("input").value, false); });
-
-// ---- Bouton blanc : envoyer (si texte/photo) ou parler (si vide) ----
-$("bMain").onclick = () => {
-  if ($("input").value.trim() || attach) send($("input").value, false);
-  else startVoice();
-};
-
-// ---- Assistant vocal 1 : dictée ----
-$("bMic").onclick = () => {
-  if (!SR) return hint("Dictée non supportée par ce navigateur. Essaie Chrome.");
-  if (dict) { dict.stop(); return; }
-  const r = new SR();
-  dict = r; r.lang = LANG; r.interimResults = true;
-  $("bMic").classList.add("rec");
-  r.onresult = (e) => { let t = ""; for (const x of e.results) t += x[0].transcript; $("input").value = t; upd(); };
-  r.onend = () => { dict = null; $("bMic").classList.remove("rec"); upd(); };
-  r.onerror = () => {};
-  try { r.start(); } catch (e) { dict = null; $("bMic").classList.remove("rec"); }
-};
-
-// ---- Assistant vocal 2 : conversation naturelle (écran plein) ----
-function vstate(s, txt) {
-  const v = $("voice");
-  v.classList.remove("listen", "think", "speak");
-  v.classList.add(s);
-  $("vStatus").textContent = { listen: "Je t'écoute…", think: "Je réfléchis…", speak: "Je parle…" }[s];
-  if (txt !== undefined) $("vText").textContent = String(txt).slice(0, 300);
-}
-function setVoice(on) { voiceOn = on; $("voice").classList.toggle("on", on); }
-function listen() {
-  if (!voiceOn || !SR) return;
-  vstate("listen", "");
-  if (rec) { const o = rec; rec = null; try { o.abort(); } catch (e) {} }
-  const me = new SR();
-  rec = me; me.lang = LANG; me.interimResults = false;
-  me.onresult = (e) => { rec = null; send(e.results[0][0].transcript, true); };
-  me.onerror = (e) => {
-    if (e.error === "not-allowed" || e.error === "service-not-allowed") { stopVoice(); hint("Autorise le micro pour utiliser la conversation vocale."); }
+    $("vtext").textContent=txtAll;
+    if(fin) handleVoice(txtAll);
   };
-  me.onend = () => {
-    if (rec === me) { rec = null; if (voiceOn && !busy && !speechSynthesis.speaking) setTimeout(listen, 400); }
-  };
-  try { me.start(); } catch (e) {}
+  r.onerror=()=>{};
+  r.onend=()=>{ if(V.on) setTimeout(listen,120); };   // il réécoute automatiquement
+  try{ r.start(); }catch(e){ setTimeout(listen,400); }
 }
-function speakOnce(t) {
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(clean(t).slice(0, 800));
-  u.lang = LANG; speechSynthesis.speak(u);
+function norm(s){return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean);}
+function isEcho(heard){
+  const w=norm(heard); if(!w.length||!V.spoken) return false;
+  const sp=new Set(norm(V.spoken)); const hit=w.filter(x=>sp.has(x)).length;
+  return hit/w.length>0.6;
 }
-function speak(t) {
-  speechSynthesis.cancel();
-  vstate("speak", t);
-  const u = new SpeechSynthesisUtterance(clean(t).slice(0, 800));
-  u.lang = LANG; u.onend = listen; u.onerror = listen;
-  speechSynthesis.speak(u);
+async function handleVoice(text){
+  setState("thinking");
+  addMsg("user",text); record("user",text,[]);
+  V.ctrl=new AbortController();
+  try{
+    const a=await callAI(withInstr(text),[],history,V.ctrl.signal);
+    history.push({role:"user",content:text},{role:"assistant",content:a});
+    addMsg("ai",a); record("ai",a,[]);
+    if(V.on) speak(a);
+  }catch(err){
+    if(err.name==="AbortError") return;
+    addMsg("ai","Erreur : "+err.message).classList.add("err");
+    if(V.on){ setState("listening"); }
+  }
 }
-function startVoice() {
-  if (!SR) return hint("Conversation vocale non supportée par ce navigateur.");
-  setVoice(true); listen();
+function clean(t){return t.replace(/```[\s\S]*?```/g," ").replace(/[*_#`>~|]/g,"").replace(/https?:\/\/\S+/g,"").replace(/\s+/g," ").trim();}
+function speak(text){
+  const t=clean(text); if(!t){ setState("listening"); return; }
+  V.spoken=t; setState("speaking");
+  const parts=t.match(/[^.!?\n]+[.!?]*/g)||[t];
+  V.queue=parts.map(p=>p.trim()).filter(Boolean);
+  TTS.cancel(); nextPart();
 }
-function stopVoice() {
-  setVoice(false); speechSynthesis.cancel();
-  if (rec) { const o = rec; rec = null; try { o.abort(); } catch (e) {} }
+function nextPart(){
+  if(!V.on || V.state!=="speaking") return;
+  const p=V.queue.shift();
+  if(!p){ V.spoken=""; setState("listening"); return; }
+  if(typeof SpeechSynthesisUtterance==="undefined"){ V.spoken=""; setState("listening"); return; }
+  const u=new SpeechSynthesisUtterance(p); u.lang="fr-FR"; u.rate=1.05;
+  const v=TTS.getVoices().find(x=>x.lang&&x.lang.startsWith("fr")); if(v) u.voice=v;
+  u.onend=nextPart; u.onerror=nextPart;
+  TTS.speak(u);
 }
-$("vClose").onclick = stopVoice;
-$("orb").onclick = () => { if (speechSynthesis.speaking) speechSynthesis.cancel(); }; // couper la parole
-
-renderAll();
-upd();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+function stopSpeak(){ V.queue=[]; V.spoken=""; TTS.cancel(); }
+TTS.getVoices();
 </script>
 </body>
 </html>
