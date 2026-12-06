@@ -33,15 +33,33 @@
 <div id="preview"></div>
 
 <footer>
-  <button id="bAdd" aria-label="Ajouter"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="bAdd" aria-label="Ajouter photos et fichiers"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   <input type="file" id="file" hidden accept="image/*,.txt,.csv,.js,.py,.html,.css,.php,.java,.c,.cpp,.json,.md">
   <div id="box">
     <input id="input" placeholder="Écris ton message…" autocomplete="off">
     <button id="bMic" aria-label="Dictée"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
   </div>
-  <button id="bVoice" aria-label="Conversation vocale"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg></button>
-  <button id="bSend" aria-label="Envoyer"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+  <button id="bMain" aria-label="Envoyer ou parler">
+    <svg class="ic-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>
+    <svg class="ic-send" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+  </button>
 </footer>
+
+<div id="voice">
+  <div id="vBrand">FERIDE AI</div>
+  <button id="vClose" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div id="orb">
+    <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+    <div class="orbit">
+      <i><svg viewBox="0 0 24 24"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg></i>
+      <i><svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></svg></i>
+      <i><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="12" cy="18" r="2"/><path d="M7.5 7.5l3 8M16.5 9.5l-3 7M8 6h8"/></svg></i>
+    </div>
+    <div class="core">🧠</div>
+  </div>
+  <div id="vStatus">Je t'écoute…</div>
+  <div id="vText"></div>
+</div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -49,7 +67,8 @@ const LANG = "fr-FR";
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 const ICON_COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>';
 const ICON_SPK = '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>';
-const EDIT = /(mets|met-|change|remplace|ajoute|supprime|enlève|enleve|transforme|modifie|habille|vêtement|vetement|costume|décor|decor|arrière|arriere|fond |retouche|améliore|ameliore|netteté|lumière|lumiere|montage|place-moi|rends)/i;
+// Avec une photo jointe : modification par défaut, sauf si on demande de décrire/analyser
+const ANALYZE = /(décris|decris|décrire|analyse|que vois|qu'est|c'est quoi|explique|\blis\b|lire|traduis|combien|identifie|dis-moi ce)/i;
 const WANT_IMG = /(génère|genere|crée|cree|dessine|fais).{0,30}(image|photo|paysage|plage|dessin|logo)/i;
 
 let history = [];
@@ -57,6 +76,17 @@ try { history = JSON.parse(localStorage.getItem("fa_hist") || "[]"); } catch (e)
 let attach = null, busy = false, voiceOn = false, rec = null, dict = null;
 
 function save() { try { localStorage.setItem("fa_hist", JSON.stringify(history.slice(-200))); } catch (e) {} }
+function clean(t) { return String(t).replace(/[*#_`]/g, ""); }
+function upd() { $("bMain").classList.toggle("has", !!$("input").value.trim() || !!attach); }
+
+function fmt(p, text) {
+  text.split(/(\*\*[^*]+\*\*)/g).forEach((s) => {
+    if (/^\*\*[^*]+\*\*$/.test(s)) {
+      const b = document.createElement("strong");
+      b.textContent = s.slice(2, -2); p.appendChild(b);
+    } else p.appendChild(document.createTextNode(s));
+  });
+}
 
 function addActions(d, text) {
   const a = document.createElement("div");
@@ -84,7 +114,11 @@ function add(role, text, img, plain) {
       d.appendChild(l);
     }
   }
-  if (text) { const p = document.createElement("p"); p.textContent = text; d.appendChild(p); }
+  if (text) {
+    const p = document.createElement("p");
+    if (role === "ai") fmt(p, text); else p.textContent = text;
+    d.appendChild(p);
+  }
   if (role === "ai" && text && !plain) addActions(d, text);
   $("chat").appendChild(d);
   $("chat").scrollTop = $("chat").scrollHeight;
@@ -100,7 +134,7 @@ function welcome() {
     .forEach(([t, v]) => {
       const b = document.createElement("button");
       b.textContent = t;
-      b.onclick = () => { $("input").value = v; $("input").focus(); if (t === "Analyser une image") $("file").click(); };
+      b.onclick = () => { $("input").value = v; upd(); $("input").focus(); if (t === "Analyser une image") $("file").click(); };
       w.appendChild(b);
     });
   $("chat").appendChild(w);
@@ -128,7 +162,7 @@ function clearAll() {
 }
 
 // ---- Pièces jointes ----
-function clearPreview() { $("preview").textContent = ""; }
+function clearPreview() { $("preview").textContent = ""; upd(); }
 async function prepImage(f) {
   const url = URL.createObjectURL(f);
   const img = new Image();
@@ -159,6 +193,7 @@ $("file").addEventListener("change", async (e) => {
   } catch (err) { return hint("Impossible de lire ce fichier : " + err.message); }
   $("preview").textContent = "Pièce jointe : " + attach.name + "  ✕ (toucher pour retirer)";
   $("preview").onclick = () => { attach = null; clearPreview(); };
+  upd();
 });
 
 // ---- Envoi ----
@@ -178,13 +213,14 @@ async function send(text, fromVoice) {
   busy = true;
   $("input").value = "";
   const a = attach; attach = null; clearPreview();
+  if (fromVoice && voiceOn) vstate("think", text);
   const label = text + (a && a.type === "text" ? " [" + a.name + "]" : "");
   history.push({ role: "user", content: label });
   add("user", label, a && a.type === "image" ? a.url : null);
   const wait = add("ai", "…", null, true);
   let answer = "", ok = true;
   try {
-    if (a && a.type === "image" && EDIT.test(text)) {
+    if (a && a.type === "image" && !ANALYZE.test(text)) {
       const j = await api("/api/edit", { prompt: text, image: a.data });
       wait.remove(); add("ai", "", "data:" + j.mime + ";base64," + j.image);
       history.push({ role: "assistant", content: "[Image modifiée]", noapi: true });
@@ -207,35 +243,52 @@ async function send(text, fromVoice) {
     wait.remove(); answer = "Erreur : " + e.message; add("ai", answer, null, true);
   }
   save(); busy = false;
-  if (voiceOn) { if (fromVoice && ok) speak(answer); else listen(); }
+  if (voiceOn) {
+    if (fromVoice && ok) speak(answer);
+    else { listen(); if (!ok) vstate("listen", answer); }
+  }
 }
 
-$("bSend").onclick = () => send($("input").value, false);
+$("input").addEventListener("input", upd);
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") send($("input").value, false); });
 
-// ---- Assistant vocal 1 : dictée (texte dans le champ, puis bouton envoyer) ----
+// ---- Bouton blanc : envoyer (si texte/photo) ou parler (si vide) ----
+$("bMain").onclick = () => {
+  if ($("input").value.trim() || attach) send($("input").value, false);
+  else startVoice();
+};
+
+// ---- Assistant vocal 1 : dictée ----
 $("bMic").onclick = () => {
   if (!SR) return hint("Dictée non supportée par ce navigateur. Essaie Chrome.");
   if (dict) { dict.stop(); return; }
   const r = new SR();
   dict = r; r.lang = LANG; r.interimResults = true;
   $("bMic").classList.add("rec");
-  r.onresult = (e) => { let t = ""; for (const x of e.results) t += x[0].transcript; $("input").value = t; };
-  r.onend = () => { dict = null; $("bMic").classList.remove("rec"); };
+  r.onresult = (e) => { let t = ""; for (const x of e.results) t += x[0].transcript; $("input").value = t; upd(); };
+  r.onend = () => { dict = null; $("bMic").classList.remove("rec"); upd(); };
   r.onerror = () => {};
   try { r.start(); } catch (e) { dict = null; $("bMic").classList.remove("rec"); }
 };
 
-// ---- Assistant vocal 2 : conversation naturelle ----
-function setVoice(on) { voiceOn = on; $("bVoice").classList.toggle("on", on); }
+// ---- Assistant vocal 2 : conversation naturelle (écran plein) ----
+function vstate(s, txt) {
+  const v = $("voice");
+  v.classList.remove("listen", "think", "speak");
+  v.classList.add(s);
+  $("vStatus").textContent = { listen: "Je t'écoute…", think: "Je réfléchis…", speak: "Je parle…" }[s];
+  if (txt !== undefined) $("vText").textContent = String(txt).slice(0, 300);
+}
+function setVoice(on) { voiceOn = on; $("voice").classList.toggle("on", on); }
 function listen() {
   if (!voiceOn || !SR) return;
+  vstate("listen", "");
   if (rec) { const o = rec; rec = null; try { o.abort(); } catch (e) {} }
   const me = new SR();
   rec = me; me.lang = LANG; me.interimResults = false;
   me.onresult = (e) => { rec = null; send(e.results[0][0].transcript, true); };
   me.onerror = (e) => {
-    if (e.error === "not-allowed" || e.error === "service-not-allowed") { setVoice(false); hint("Autorise le micro pour utiliser la conversation vocale."); }
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") { stopVoice(); hint("Autorise le micro pour utiliser la conversation vocale."); }
   };
   me.onend = () => {
     if (rec === me) { rec = null; if (voiceOn && !busy && !speechSynthesis.speaking) setTimeout(listen, 400); }
@@ -244,24 +297,29 @@ function listen() {
 }
 function speakOnce(t) {
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(String(t).slice(0, 800));
+  const u = new SpeechSynthesisUtterance(clean(t).slice(0, 800));
   u.lang = LANG; speechSynthesis.speak(u);
 }
 function speak(t) {
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(String(t).slice(0, 800));
+  vstate("speak", t);
+  const u = new SpeechSynthesisUtterance(clean(t).slice(0, 800));
   u.lang = LANG; u.onend = listen; u.onerror = listen;
   speechSynthesis.speak(u);
 }
-$("bVoice").onclick = () => {
+function startVoice() {
   if (!SR) return hint("Conversation vocale non supportée par ce navigateur.");
-  if (voiceOn) {
-    setVoice(false); speechSynthesis.cancel();
-    if (rec) { const o = rec; rec = null; try { o.abort(); } catch (e) {} }
-  } else { setVoice(true); listen(); }
-};
+  setVoice(true); listen();
+}
+function stopVoice() {
+  setVoice(false); speechSynthesis.cancel();
+  if (rec) { const o = rec; rec = null; try { o.abort(); } catch (e) {} }
+}
+$("vClose").onclick = stopVoice;
+$("orb").onclick = () => { if (speechSynthesis.speaking) speechSynthesis.cancel(); }; // couper la parole
 
 renderAll();
+upd();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 </script>
 </body>
