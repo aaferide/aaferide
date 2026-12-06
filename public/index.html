@@ -1,535 +1,234 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="description" content="FERIDE AI, votre assistant intelligent personnel.">
 <title>FERIDE AI</title>
+<link rel="manifest" href="/manifest.json">
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;margin:0}
-body{background:#0b1220;color:#e8eefc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
-header{display:flex;align-items:center;gap:12px;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:#0f1a2e;border-bottom:1px solid #1d2b47;flex:none}
-header h1{font-size:18px;margin:0;color:#4aa3ff;font-weight:700;flex:1}
-header button{background:none;border:0;color:#4aa3ff;font-size:13px;padding:6px 8px}
-#chat{flex:1;overflow-y:auto;padding:16px 14px;display:flex;flex-direction:column;gap:12px;-webkit-overflow-scrolling:touch}
-.hello{margin:auto;text-align:center;color:#8fa3c7}
-.hello .brain{font-size:48px}
-.msg{max-width:88%;padding:10px 14px;border-radius:18px;line-height:1.5;font-size:16px;word-wrap:break-word;white-space:pre-wrap}
-.msg.user{align-self:flex-end;background:#1f6feb;color:#fff;border-bottom-right-radius:6px}
-.msg.ai{align-self:flex-start;background:#16233d;border-bottom-left-radius:6px}
-.msg img{display:block;max-width:100%;max-height:220px;border-radius:12px;margin-bottom:8px}
-.msg.err{color:#ffb4b4}
-/* ===== BARRE DU BAS ===== */
-#bottom{flex:none;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:#0b1220}
-#previews{display:flex;gap:8px;overflow-x:auto;padding:0 4px 8px}
-#previews:empty{display:none}
-.thumb{position:relative;flex:none;width:64px;height:64px}
-.thumb img{width:100%;height:100%;object-fit:cover;border-radius:12px;border:1px solid #2a3b5f}
-.thumb button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#fff;color:#000;font-size:14px;line-height:22px;padding:0}
-#bar{display:flex;align-items:center;gap:6px;background:#16233d;border:1px solid #243557;border-radius:30px;padding:6px;width:100%}
-.ib{flex:none;width:42px;height:42px;border-radius:50%;border:0;background:transparent;color:#cfe0ff;display:flex;align-items:center;justify-content:center;padding:0}
-.ib svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#plus{background:#22345a}
-#mic.on{background:#e5484d;color:#fff}
-#txt{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#e8eefc;font-size:16px;padding:8px 4px;resize:none;max-height:120px;font-family:inherit;line-height:1.3}
-#txt::placeholder{color:#7d90b5}
-#main{flex:none;width:42px;height:42px;border-radius:50%;border:0;background:#2f6bff;color:#fff;display:flex;align-items:center;justify-content:center;padding:0}
-#main svg{width:24px;height:24px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-#main .s{display:none}
-#main.send .s{display:block}
-#main.send .w{display:none}
-.dl{display:inline-block;margin-top:8px;background:#22345a;color:#cfe0ff;text-decoration:none;border-radius:14px;padding:8px 14px;font-size:14px}
-/* ===== MENU LATÉRAL ===== */
-header .hb{width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;color:#cfe0ff;background:#16233d;border-radius:50%}
-header .hb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#drawer{position:fixed;inset:0;z-index:45;display:none;background:rgba(0,0,0,.55)}
-#drawer.show{display:block}
-.dbox{position:absolute;left:0;top:0;bottom:0;width:84%;max-width:360px;background:#0f1a2e;display:flex;flex-direction:column;padding:calc(14px + env(safe-area-inset-top)) 16px calc(14px + env(safe-area-inset-bottom));animation:slide .2s ease-out}
-@keyframes slide{from{transform:translateX(-100%)}}
-.dtop{display:flex;align-items:center;gap:10px;margin-bottom:14px}
-.dtop b{font-size:20px;color:#4aa3ff;flex:none}
-#dsearch{flex:1;min-width:0;background:#16233d;border:0;border-radius:20px;color:#e8eefc;padding:10px 14px;font-size:15px;outline:0}
-.ditem{display:flex;align-items:center;gap:14px;width:100%;background:none;border:0;color:#e8eefc;font-size:17px;padding:12px 4px;text-align:left}
-.ditem svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.dsep{border-top:1px solid #243557;margin:8px 0}
-#convlist{flex:1;overflow-y:auto}
-.citem{display:flex;align-items:center;gap:6px;padding:11px 4px;color:#cfe0ff;font-size:16px;border-radius:10px}
-.citem.act{background:#16233d}
-.citem span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.citem button{border:0;background:none;color:#7d90b5;font-size:18px;padding:2px 8px}
-.empty{color:#7d90b5;font-size:14px;padding:10px 4px}
-#dnew{background:#2f6bff;color:#fff;border:0;border-radius:26px;padding:14px 22px;font-size:17px;font-weight:600;align-self:flex-start;margin-top:10px}
-.modal{position:fixed;inset:0;z-index:46;background:#0b1220;display:none;flex-direction:column;padding:calc(12px + env(safe-area-inset-top)) 16px 16px}
-.modal.show{display:flex}
-.modal h2{margin:0 0 12px;font-size:19px;display:flex;align-items:center;gap:10px}
-.modal h2 button{border:0;background:none;color:#e8eefc;font-size:24px}
-#grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;overflow-y:auto}
-#grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px}
-#instr{flex:1;background:#16233d;border:1px solid #243557;border-radius:14px;color:#e8eefc;padding:12px;font-size:16px;font-family:inherit;resize:none;outline:0}
-#isave{margin-top:12px;background:#2f6bff;color:#fff;border:0;border-radius:24px;padding:13px;font-size:17px;font-weight:600}
-.xcard{background:#16233d;border:0;border-radius:16px;color:#e8eefc;padding:16px 12px;text-align:left;font-size:15px;line-height:1.35}
-.xcard b{display:block;font-size:26px;margin-bottom:6px}
-.bigbtn{background:#2f6bff;color:#fff;border:0;border-radius:22px;padding:12px 18px;font-size:16px;font-weight:600;margin:6px 0 12px}
-/* ===== FEUILLE DU BOUTON + ===== */
-#sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;display:none;align-items:flex-end}
-#sheet.show{display:flex}
-.sbox{width:100%;background:#101b31;border-radius:28px 28px 0 0;padding:10px 16px calc(20px + env(safe-area-inset-bottom));animation:up .22s ease-out}
-@keyframes up{from{transform:translateY(100%)}}
-.grab{width:48px;height:5px;border-radius:3px;background:#2b3d62;margin:0 auto 14px}
-.shead{display:flex;align-items:center;gap:14px;margin-bottom:16px}
-.shead button{width:40px;height:40px;border:0;background:none;color:#e8eefc;font-size:24px}
-.shead span{font-size:18px;font-weight:600}
-.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.card{background:#16233d;border:0;border-radius:18px;color:#e8eefc;padding:16px 6px;display:flex;flex-direction:column;align-items:center;gap:10px;font-size:15px}
-.card i{width:50px;height:50px;border-radius:50%;background:#22345a;display:flex;align-items:center;justify-content:center}
-.card svg{width:26px;height:26px;fill:none;stroke:#e8eefc;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.chip{flex:none;display:flex;align-items:center;gap:6px;background:#22345a;border-radius:14px;padding:0 10px;height:40px;align-self:center;font-size:13px;max-width:180px}
-.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chip button{border:0;background:none;color:#fff;font-size:18px;padding:0}
-/* ===== MODE VOIX ===== */
-#voice{position:fixed;inset:0;background:#070d19;z-index:50;display:none;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:20px}
-#voice.show{display:flex}
-#orb{width:150px;height:150px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#8cc4ff,#2f6bff 60%,#1637a8);transition:transform .2s}
-#orb.listening{animation:pulse 1.6s ease-in-out infinite}
-#orb.thinking{animation:spin 1s linear infinite;filter:saturate(.6)}
-#orb.speaking{animation:talk .6s ease-in-out infinite}
-@keyframes pulse{50%{transform:scale(1.12)}}
-@keyframes talk{0%,100%{transform:scale(1)}50%{transform:scale(1.25)}}
-@keyframes spin{to{transform:rotate(360deg) scale(.9)}}
-#vstate{font-size:18px;color:#cfe0ff;min-height:24px}
-#vtext{color:#8fa3c7;font-size:15px;text-align:center;max-width:90%;min-height:40px}
-#vend{width:64px;height:64px;border-radius:50%;border:0;background:#fff;color:#000;font-size:28px}
+:root{color-scheme:dark;--bg:#0b1220;--panel:#111c2e;--text:#f2f6ff;--muted:#9aabc4;--blue:#2878f0;--border:#26364e}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+button,textarea,input{font:inherit}button{cursor:pointer}
+.app{min-height:100vh;display:flex;flex-direction:column}
+header{height:64px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;background:#0d1728;border-bottom:1px solid var(--border);position:sticky;top:0;z-index:10}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700}
+.logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(145deg,#398bff,#1554c9);display:grid;place-items:center;font-size:21px;font-weight:bold}
+.header-right{display:flex;align-items:center;gap:10px}
+.status{font-size:12px;color:#65d99a}
+.header-btn{width:38px;height:38px;border:1px solid var(--border);border-radius:12px;color:white;background:var(--panel);font-size:19px}
+main{width:100%;max-width:850px;margin:0 auto;padding:24px 16px 145px}
+.welcome{text-align:center;padding:34px 8px 20px}
+.robot{width:78px;height:78px;margin:0 auto 18px;border-radius:25px;display:grid;place-items:center;background:linear-gradient(145deg,#1c3c68,#142640);font-size:38px}
+h1{font-size:26px;margin:8px 0}
+.sub{color:var(--muted);line-height:1.6}
+.features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:24px 0}
+.feature{min-height:88px;padding:15px;border-radius:15px;border:1px solid var(--border);background:var(--panel);color:var(--text);text-align:left}
+.feature strong{display:block;margin-bottom:7px}.feature small{color:var(--muted);line-height:1.4}
+#messages{display:flex;flex-direction:column;gap:20px}
+.message{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.message.user{align-self:flex-end;max-width:88%;padding:12px 16px;border-radius:18px 18px 5px 18px;background:#1d3557}
+.message.assistant{width:100%;padding:3px 0}
+.message img{display:block;max-width:100%;max-height:520px;margin-top:12px;border-radius:14px}
+.download-image{display:inline-block;margin-top:8px;color:#8dbaff;text-decoration:underline}
+#busy{display:none;padding:12px 0;color:var(--muted);font-size:13px}
+.typing-dot{display:inline-block;width:6px;height:6px;margin-right:4px;border-radius:50%;background:#72aaff;animation:pulse 1s infinite alternate}
+@keyframes pulse{to{opacity:.25;transform:translateY(-3px)}}
+.composer-wrap{position:fixed;z-index:20;bottom:0;left:0;right:0;padding:18px 12px max(12px,env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 20%)}
+.composer{max-width:850px;min-height:64px;margin:0 auto;padding:8px 10px;display:flex;align-items:center;gap:9px;border:1px solid #30415b;border-radius:32px;background:#111c2e;box-shadow:0 8px 30px #0005}
+.composer textarea{flex:1;min-width:0;max-height:130px;resize:none;border:0;outline:0;background:transparent;color:var(--text);padding:11px 3px;line-height:1.4}
+.composer textarea::placeholder{color:#91a1b8}
+.voice-control{flex:0 0 44px;width:44px;height:44px;display:grid;place-items:center;border:1px solid #34455e;border-radius:50%;background:#1c2a40;color:#fff;padding:0;transition:background .2s,transform .2s,box-shadow .2s}
+.voice-control:active{transform:scale(.94)}
+.voice-control svg{width:21px;height:21px}
+.voice-control.voice{width:48px;height:48px;flex-basis:48px;background:linear-gradient(145deg,#398bff,#1760dc);border-color:#4c94ff;box-shadow:0 3px 14px #2878f055}
+.voice-control.voice.active{background:linear-gradient(145deg,#e34b64,#b92342);border-color:#f07186;box-shadow:0 0 0 5px #e34b6425,0 0 22px #e34b6466;animation:voiceGlow 1.5s infinite}
+.voice-control.mic.active{background:#b52c48;border-color:#ef7186}
+@keyframes voiceGlow{0%,100%{box-shadow:0 0 0 4px #e34b6420,0 0 15px #e34b6444}50%{box-shadow:0 0 0 8px #e34b6410,0 0 25px #e34b6477}}
+.hint{max-width:850px;margin:8px auto 0;text-align:center;color:#8293ac;font-size:10px}
+#voiceStatus{display:none;max-width:850px;margin:0 auto 8px;padding:9px 14px;text-align:center;color:#c5d9fa;font-size:12px}
+#voiceStatus.visible{display:block}
+.voice-bars{display:inline-flex;height:17px;align-items:center;gap:3px;margin-right:7px;vertical-align:middle}
+.voice-bars i{width:3px;height:6px;background:#6da7ff;border-radius:5px;animation:bars .7s infinite ease-in-out alternate}
+.voice-bars i:nth-child(2){animation-delay:.15s}.voice-bars i:nth-child(3){animation-delay:.3s}.voice-bars i:nth-child(4){animation-delay:.45s}
+@keyframes bars{to{height:16px}}
+.panel{display:none}.panel h2{margin-top:0}
+.panel button,.action{background:#1a2940;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px 13px;margin:4px}
+.image-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.image-grid img{width:100%;border-radius:12px}
+.file-row{padding:12px 0;border-bottom:1px solid var(--border)}
+.panel input{width:100%;margin:8px 0;padding:12px;border:1px solid var(--border);border-radius:10px;color:white;background:var(--panel)}
+@media(max-width:480px){main{padding:14px 13px 145px}.welcome{padding-top:25px}h1{font-size:23px}.features{gap:8px}.feature{padding:12px}.composer{gap:7px;padding:7px}.voice-control{width:42px;height:42px;flex-basis:42px}.voice-control.voice{width:46px;height:46px;flex-basis:46px}}
 </style>
 </head>
 <body>
+<div class="app">
 <header>
-  <button class="hb" id="menu" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h10"/></svg></button>
-  <h1>FERIDE AI</h1>
-  <button class="hb" id="newchat" aria-label="Nouvelle conversation"><svg viewBox="0 0 24 24"><path d="M12 20h8M16 4l4 4-11 11H5v-4z"/></svg></button>
+<div class="brand"><div class="logo">F</div><span>FERIDE AI</span></div>
+<div class="header-right">
+<span class="status">● En ligne</span>
+<button class="header-btn" title="Nouvelle discussion" onclick="newChat()">＋</button>
+<button class="header-btn" title="Menu" onclick="toggleMenu()">☰</button>
+</div>
 </header>
+<main>
+<section id="home" class="welcome">
+<div class="robot">🤖</div>
+<h1>Bonjour, bienvenue sur FERIDE AI</h1>
+<p class="sub">Ton assistant intelligent personnel.<br>Comment puis-je t'aider aujourd'hui ?</p>
+<div class="features">
+<button class="feature" onclick="openPanel('images')"><strong>Images</strong><small>Créer et modifier des photos</small></button>
+<button class="feature" onclick="openPanel('library')"><strong>Bibliothèque</strong><small>Retrouver tes fichiers</small></button>
+<button class="feature" onclick="openPanel('projects')"><strong>Projets</strong><small>Organiser tes projets</small></button>
+<button class="feature" onclick="openPanel('communication')"><strong>Communication</strong><small>Utiliser la voix</small></button>
+</div>
+</section>
+<section id="messages"></section>
+<div id="busy"><span class="typing-dot"></span> FERIDE AI prépare une réponse…</div>
+<section id="images" class="panel"><h2>Mes images</h2><p class="sub">Tes images créées ou modifiées apparaîtront ici.</p><div id="imageGrid" class="image-grid"></div><button onclick="closePanels()">Retour</button></section>
+<section id="library" class="panel"><h2>Bibliothèque personnelle</h2><div id="fileList"></div><button onclick="closePanels()">Retour</button></section>
+<section id="projects" class="panel"><h2>Mes projets</h2><input id="projectName" placeholder="Nom du projet"><button onclick="addProject()">Créer un projet</button><div id="projectList"></div><button onclick="closePanels()">Retour</button></section>
+<section id="communication" class="panel"><h2>Communication vocale</h2><p class="sub">Appuie sur le bouton bleu pour démarrer une conversation vocale. Tu peux arrêter à tout moment.</p><button onclick="closePanels()">Retour</button></section>
+<section id="explorer" class="panel"><h2>Explorer</h2><p class="sub">Pose tes questions à FERIDE AI pour découvrir et apprendre.</p><button onclick="closePanels()">Retour</button></section>
+<section id="settings" class="panel"><h2>Paramètres</h2><p class="sub">FERIDE AI — Assistant personnel.</p><button onclick="exportData()">Exporter mes données</button><button onclick="closePanels()">Retour</button></section>
+</main>
 
-<div id="drawer">
-  <div class="dbox">
-    <div class="dtop"><b>FERIDE AI</b><input id="dsearch" type="search" placeholder="Rechercher"></div>
-    <button class="ditem" id="dimg"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg>Images</button>
-    <button class="ditem" id="dlib"><svg viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 5l4 15"/></svg>Bibliothèque</button>
-    <button class="ditem" id="dperso"><svg viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg>Personnaliser</button>
-    <button class="ditem" id="dproj"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projets</button>
-    <button class="ditem" id="dexp"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 2.5l4 4-4 4-4-4z"/></svg>Explorer</button>
-    <div class="dsep"></div>
-    <div id="convlist"></div>
-    <button id="dnew">✎ Nouvelle discussion</button>
-  </div>
+<div class="composer-wrap">
+<div id="voiceStatus"><span class="voice-bars"><i></i><i></i><i></i><i></i></span><span id="voiceStatusText">Conversation vocale active</span></div>
+<div class="composer">
+<button class="voice-control attach" title="Joindre une photo ou un document" aria-label="Joindre un fichier" onclick="document.getElementById('fileInput').click()">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+</button>
+<textarea id="txt" rows="1" placeholder="Écris ton message..." aria-label="Écrire un message" onkeydown="handleEnter(event)"></textarea>
+<button class="voice-control mic" id="micButton" title="Dicter un message" aria-label="Dicter un message" onclick="dictate()">
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
+</button>
+<button class="voice-control voice" id="voiceButton" title="Démarrer la conversation vocale" aria-label="Démarrer ou arrêter la conversation vocale" onclick="toggleVoice()">
+<svg id="voiceIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 10v4M7 6v12M11 3v18M15 7v10M19 10v4M22 11v2"/></svg>
+</button>
 </div>
-
-<div class="modal" id="mimg">
-  <h2><button data-close="mimg">←</button>Images</h2>
-  <div id="grid"></div>
+<div class="hint">Entrée pour envoyer · Microphone pour dicter · Bouton bleu pour parler naturellement. FERIDE AI peut faire des erreurs.</div>
 </div>
-<div class="modal" id="mlib">
-  <h2><button data-close="mlib">←</button>Bibliothèque</h2>
-  <div id="liblist" style="overflow-y:auto"></div>
-</div>
-<div class="modal" id="mproj">
-  <h2><button data-close="mproj">←</button>Projets</h2>
-  <div id="projbody" style="overflow-y:auto"></div>
-</div>
-<div class="modal" id="mexp">
-  <h2><button data-close="mexp">←</button>Explorer</h2>
-  <div id="expgrid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;overflow-y:auto"></div>
-</div>
-<div class="modal" id="mperso">
-  <h2><button data-close="mperso">←</button>Personnaliser</h2>
-  <p style="color:#8fa3c7;margin:0 0 10px;font-size:14px">Dis à FERIDE AI comment répondre (ton nom, ton style, ta langue…). C'est ajouté au début de chaque nouvelle conversation.</p>
-  <textarea id="instr" placeholder="Ex : Je m'appelle Feride. Réponds en français, de façon simple et complète."></textarea>
-  <button id="isave">Enregistrer</button>
-</div>
-
-<div id="chat"><div class="hello" id="hello"><div class="brain">🧠</div><p>Bonjour ! Je suis FERIDE AI.</p></div></div>
-
-<div id="bottom">
-  <div id="previews"></div>
-  <div id="bar">
-    <button class="ib" id="plus" aria-label="Ajouter des photos">
-      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
-    <textarea id="txt" rows="1" placeholder="Écris ton message…"></textarea>
-    <button class="ib" id="mic" aria-label="Dicter">
-      <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-    </button>
-    <button id="main" aria-label="Conversation vocale / Envoyer">
-      <svg class="w" viewBox="0 0 24 24"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>
-      <svg class="s" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
-    </button>
-  </div>
-  <input type="file" id="fCam" accept="image/*" capture="environment" hidden>
-  <input type="file" id="fPhoto" accept="image/*" multiple hidden>
-  <input type="file" id="fAny" accept="image/*,.txt,.md,.csv,.json,.js,.html,.css,.py,.xml,.log,.java,.cs,.php,.sql,text/*" multiple hidden>
 </div>
 
-<div id="sheet">
-  <div class="sbox">
-    <div class="grab"></div>
-    <div class="shead"><button id="sclose" aria-label="Fermer">✕</button><span>Ajouter à la conversation</span></div>
-    <div class="cards">
-      <button class="card" data-in="fCam"><i><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></i>Appareil photo</button>
-      <button class="card" data-in="fPhoto"><i><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M4 18l5-5 4 4 3-3 4 4"/></svg></i>Photos</button>
-      <button class="card" data-in="fAny"><i><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 17v-5M9.5 14.5L12 12l2.5 2.5"/></svg></i>Fichiers</button>
-    </div>
-  </div>
-</div>
-
-<div id="voice">
-  <div id="orb" class="listening"></div>
-  <div id="vstate">Je t'écoute…</div>
-  <div id="vtext"></div>
-  <button id="vend" aria-label="Terminer">✕</button>
-</div>
+<input type="file" id="fileInput" accept="image/*,.pdf,.txt,.doc,.docx" multiple hidden onchange="attachFiles(event)">
 
 <script>
-/* Nettoyage : supprime l'ancien service worker et les anciens caches (évite l'ancienne interface) */
-(async()=>{
-  try{
-    if("serviceWorker" in navigator){
-      const regs=await navigator.serviceWorker.getRegistrations();
-      let had=regs.length>0;
-      for(const r of regs) await r.unregister();
-      if("caches" in window){ const keys=await caches.keys(); had=had||keys.length>0; for(const k of keys) await caches.delete(k); }
-      if(had && !sessionStorage.getItem("feride_clean")){ sessionStorage.setItem("feride_clean","1"); location.reload(); }
-    }
-  }catch(e){}
-})();
-/* ============ RÉGLAGES : adapte seulement cette partie à ton Worker ============ */
-const API_CHAT = "/api/chat";
-async function callAI(message, images, history, signal){
-  // Envoie le message (et les photos en base64) au Worker. Adapte les noms de champs si besoin.
-  const r = await fetch(API_CHAT, {
-    method:"POST", headers:{"Content-Type":"application/json"}, signal,
-    body: JSON.stringify({
-      message, text:message, prompt:message, content:message, input:message, query:message, q:message, msg:message,
-      image: images[0]||null, images, history,
-      messages:[...history, {role:"user", content:message}]
-    })
-  });
-  const d = await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(d.error || d.message || ("HTTP "+r.status));
-  const t = d.reply || d.text || d.answer || d.response || d.output || d.result || d.content || d.message || (d.choices&&d.choices[0]&&d.choices[0].message.content) || "";
-  return { text:t, image:d.image||null };
-}
-/* ================================================================================ */
+"use strict";
+const KEYS={chats:"feride_ai_chats_v1",files:"feride_ai_files_v1",projects:"feride_ai_projects_v1",images:"feride_ai_images_v1"};
+let chats=load(KEYS.chats,[]),files=load(KEYS.files,[]),projects=load(KEYS.projects,[]),images=load(KEYS.images,[]);
+let currentChat=null,attachments=[],busy=false,voiceActive=false,speaking=false,recognition=null,recognitionPurpose="",dictationActive=false,restartTimer=null;
 
-const $ = id => document.getElementById(id);
-const chat=$("chat"), txt=$("txt"), main=$("main"), previews=$("previews");
-let history=[], pending=[], pendFiles=[];   // pending = photos en attente d'envoi (dataURL)
-const TTS = window.speechSynthesis || {cancel(){},speak(){},getVoices(){return [];}};
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function load(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
+function save(key,value){try{localStorage.setItem(key,JSON.stringify(value))}catch{alert("Espace de stockage insuffisant. Exporte tes données ou retire certains fichiers.")}}
+function newChat(){currentChat={id:Date.now(),title:"Nouvelle discussion",messages:[]};chats.unshift(currentChat);save(KEYS.chats,chats);closePanels();renderMessages()}
+function getChat(){if(!currentChat){currentChat=chats[0]||null;if(!currentChat)newChat()}return currentChat}
+function handleEnter(event){if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();sendMessage()}}
+function addMessage(role,text,imageUrl){const chat=getChat();const message={role,text:text||"",date:Date.now()};if(imageUrl)message.image=imageUrl;chat.messages.push(message);if(chat.messages.length===1)chat.title=(text||"Nouvelle discussion").slice(0,45);save(KEYS.chats,chats);renderMessages()}
+function renderMessages(){const area=document.getElementById("messages");area.innerHTML="";const chat=currentChat||chats[0];if(!chat)return;currentChat=chat;(chat.messages||[]).forEach(msg=>{const div=document.createElement("div");div.className="message "+(msg.role==="user"?"user":"assistant");div.textContent=msg.text||"";if(msg.image){const img=document.createElement("img");img.src=msg.image;img.alt="Image créée ou modifiée par FERIDE AI";div.appendChild(img);const link=document.createElement("a");link.className="download-image";link.href=msg.image;link.download="feride-ai-image.png";link.textContent="Enregistrer l'image";div.appendChild(link)}area.appendChild(div)});window.scrollTo(0,document.body.scrollHeight)}
+function showBusy(show){document.getElementById("busy").style.display=show?"block":"none"}
+function isImageRequest(text){return /(crée|créer|génère|générer|dessine|image|photo|modifie|modifier|change|changer|transforme|transformer|arrière.plan|fond|plage|restaurant)/i.test(text)}
 
-/* ---------- affichage ---------- */
-function addMsg(role, text, imgs){
-  const h=$("hello"); if(h) h.remove();
-  const d=document.createElement("div"); d.className="msg "+role;
-  (imgs||[]).forEach(src=>{const i=document.createElement("img"); i.src=src; d.appendChild(i);});
-  if(text){ d.appendChild(document.createTextNode(text)); }
-  chat.appendChild(d); chat.scrollTop=chat.scrollHeight; return d;
-}
-function showAi(el, text, image){
-  el.className="msg ai"; el.textContent="";
-  if(image){
-    const i=document.createElement("img"); i.src=image; el.appendChild(i);
-    if(text) el.appendChild(document.createTextNode(text));
-    el.appendChild(document.createElement("br"));
-    const a=document.createElement("a"); a.className="dl"; a.href=image; a.download="feride-image.png"; a.textContent="⬇ Télécharger";
-    el.appendChild(a);
-  } else el.textContent=text;
-  chat.scrollTop=chat.scrollHeight;
-}
-function updateMain(){
-  const has = txt.value.trim() || pending.length || pendFiles.length;
-  main.classList.toggle("send", !!has);
-}
-txt.addEventListener("input",()=>{ txt.style.height="auto"; txt.style.height=Math.min(txt.scrollHeight,120)+"px"; updateMain(); });
-
-/* ---------- bouton + : photos avec aperçu ---------- */
-const sheet=$("sheet");
-$("plus").onclick=()=>sheet.classList.add("show");
-$("sclose").onclick=()=>sheet.classList.remove("show");
-sheet.addEventListener("click",e=>{ if(e.target===sheet) sheet.classList.remove("show"); });
-document.querySelectorAll(".card").forEach(c=>c.onclick=()=>{ sheet.classList.remove("show"); $(c.dataset.in).click(); });
-["fCam","fPhoto","fAny"].forEach(id=>{
-  $(id).onchange=async e=>{
-    for(const f of e.target.files){
-      if(f.type.startsWith("image/")) pending.push(await shrink(f));
-      else if(f.type.startsWith("text/") || /\.(txt|md|csv|json|js|html|css|py|xml|log|java|cs|php|sql)$/i.test(f.name)){
-        pendFiles.push({name:f.name, text:(await f.text()).slice(0,30000)});
-      } else alert("Ce type de fichier n'est pas encore pris en charge : "+f.name);
-    }
-    e.target.value=""; renderPreviews(); updateMain();
-  };
-});
-function shrink(file){
-  return new Promise(res=>{
-    const img=new Image(), url=URL.createObjectURL(file);
-    img.onload=()=>{
-      const m=1280, k=Math.min(1, m/Math.max(img.width,img.height));
-      const c=document.createElement("canvas"); c.width=img.width*k; c.height=img.height*k;
-      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
-      URL.revokeObjectURL(url); res(c.toDataURL("image/jpeg",.85));
-    };
-    img.src=url;
-  });
-}
-function renderPreviews(){
-  previews.innerHTML="";
-  pending.forEach((src,i)=>{
-    const t=document.createElement("div"); t.className="thumb";
-    t.innerHTML='<img src="'+src+'"><button aria-label="Retirer">×</button>';
-    t.querySelector("button").onclick=()=>{pending.splice(i,1); renderPreviews(); updateMain();};
-    previews.appendChild(t);
-  });
-  pendFiles.forEach((f,i)=>{
-    const c=document.createElement("div"); c.className="chip";
-    c.innerHTML='<span>📎 '+f.name.replace(/</g,"&lt;")+'</span><button aria-label="Retirer">×</button>';
-    c.querySelector("button").onclick=()=>{pendFiles.splice(i,1); renderPreviews(); updateMain();};
-    previews.appendChild(c);
-  });
+async function sendMessage(){
+if(busy)return;
+const input=document.getElementById("txt"),text=input.value.trim();
+if(!text&&attachments.length===0)return;
+const sentFiles=attachments.slice();attachments=[];input.value="";input.placeholder="Écris ton message...";
+addMessage("user",text||"Fichier joint.");
+busy=true;showBusy(true);
+try{
+const hasImage=sentFiles.some(file=>file.type.startsWith("image/")),imageIntent=isImageRequest(text),endpoint=imageIntent?"/api/image":"/api/chat";
+const payload={message:text||"Analyse le fichier joint et explique son contenu.",mode:hasImage&&imageIntent?"edit":"create",images:sentFiles.filter(file=>file.type.startsWith("image/")).map(file=>({mimeType:file.type,data:file.data})),files:sentFiles.filter(file=>!file.type.startsWith("image/")).map(file=>({name:file.name,type:file.type,data:file.data}))};
+const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+const data=await response.json();
+if(!response.ok||data.success===false)throw new Error(data.error||"Le serveur n'a pas pu répondre.");
+const answer=data.assistant||data.response||data.text||"Je n'ai pas reçu de réponse.",image=data.image||data.imageUrl||null;
+addMessage("assistant",answer,image);
+if(image){images.unshift({image,date:Date.now(),prompt:text});save(KEYS.images,images);renderImages()}
+if(voiceActive){busy=false;showBusy(false);speak(answer);return}
+}catch(error){addMessage("assistant","Erreur : "+error.message)}
+finally{busy=false;showBusy(false);if(voiceActive&&!speaking)scheduleListening(700)}
 }
 
-/* ---------- envoi texte (réponse écrite = PAS lue à voix haute) ---------- */
-let sending=false;
-async function sendText(){
-  const m=txt.value.trim(), imgs=pending.slice(), fl=pendFiles.slice();
-  if((!m && !imgs.length && !fl.length) || sending) return;
-  txt.value=""; txt.style.height="auto"; pending=[]; pendFiles=[]; renderPreviews(); updateMain();
-  const full=m+fl.map(f=>"\n\n[Fichier : "+f.name+"]\n"+f.text).join("");
-  const shown=m+(fl.length?"\n📎 "+fl.map(f=>f.name).join(", "):"");
-  addMsg("user", shown, imgs); record("user", shown, imgs, fl.map(f=>f.name));
-  sending=true;
-  const wait=addMsg("ai",(imgs.length||/image|photo|cr[ée]e|g[ée]n[èe]re|dessin|affiche|logo|plage|restaurant/i.test(m))?"🎨 Je travaille sur ton image…":"…");
-  try{
-    const r=await callAI(withInstr(full||"Analyse cette image."), imgs, history);
-    const a=r.text||(r.image?"Voici ton image.":"(réponse vide)");
-    showAi(wait, a, r.image); record("ai",a,r.image?[r.image]:[]);
-    history.push({role:"user",content:full},{role:"assistant",content:r.image?"[image générée] "+a:a});
-  }catch(err){ wait.className="msg ai err"; wait.textContent="Erreur : "+err.message; }
-  sending=false; chat.scrollTop=chat.scrollHeight;
-}
-/* ---------- conversations enregistrées + menu ---------- */
-const KEY="feride_convs", HELLO='<div class="hello" id="hello"><div class="brain">🧠</div><p>Bonjour ! Je suis FERIDE AI.</p></div>';
-let convs=[]; try{ convs=JSON.parse(localStorage.getItem(KEY)||"[]"); }catch(e){}
-let conv=null, curProj=null, projects=[];
-try{ projects=JSON.parse(localStorage.getItem("feride_proj")||"[]"); }catch(e){}
-const saveProj=()=>localStorage.setItem("feride_proj",JSON.stringify(projects));
-function persist(){
-  try{ localStorage.setItem(KEY,JSON.stringify(convs)); }
-  catch(e){ for(const c of convs.slice().reverse()){ c.msgs.forEach(m=>delete m.imgs); try{ localStorage.setItem(KEY,JSON.stringify(convs)); return; }catch(_){} } }
-}
-function thumb(src){
-  return new Promise(res=>{
-    const i=new Image();
-    i.onload=()=>{ const k=Math.min(1,320/Math.max(i.width,i.height)); const c=document.createElement("canvas"); c.width=i.width*k; c.height=i.height*k; c.getContext("2d").drawImage(i,0,0,c.width,c.height); res(c.toDataURL("image/jpeg",.7)); };
-    i.onerror=()=>res(""); i.src=src;
-  });
-}
-async function record(role,text,imgs,files){
-  if(!conv){ conv={pid:curProj,id:Date.now().toString(36),title:(text||"Photo").trim().slice(0,40)||"Photo",ts:Date.now(),msgs:[]}; convs.unshift(conv); }
-  const c=conv, th=[]; for(const s of (imgs||[])) th.push(await thumb(s));
-  c.msgs.push({role,text,imgs:th.filter(Boolean),files:files||[]}); c.ts=Date.now(); persist(); renderList();
-function mk(tag,cls,txt){ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
-function show(id){ closeDrawer(); $(id).classList.add("show"); }
-/* Bibliothèque : tous les fichiers envoyés */
-$("dlib").onclick=()=>{
-  const b=$("liblist"); b.innerHTML=""; let n=0;
-  convs.forEach(c=>c.msgs.forEach(m=>(m.files||[]).forEach(f=>{
-    n++; const d=mk("div","citem"); d.append(mk("span",null,"📎 "+f+"  ·  "+c.title));
-    d.onclick=()=>{ $("mlib").classList.remove("show"); openConv(c); }; b.appendChild(d);
-  })));
-  if(!n) b.appendChild(mk("div","empty","Les fichiers que tu envoies avec + apparaîtront ici."));
-  show("mlib");
-};
-/* Projets */
-function showProjects(){
-  const b=$("projbody"); b.innerHTML="";
-  const add=mk("button","bigbtn","＋ Nouveau projet");
-  add.onclick=()=>{ const n=(prompt("Nom du projet ?")||"").trim(); if(!n) return; projects.push({id:Date.now().toString(36),name:n}); saveProj(); showProjects(); };
-  b.appendChild(add);
-  if(!projects.length) b.appendChild(mk("div","empty","Un projet regroupe plusieurs conversations sur le même sujet."));
-  projects.forEach(p=>{
-    const k=convs.filter(c=>c.pid===p.id).length;
-    const d=mk("div","citem"); const t=mk("span",null,"📁 "+p.name+" ("+k+")"); t.onclick=()=>showProj(p);
-    const x=mk("button",null,"✕"); x.onclick=()=>{ if(!confirm("Supprimer ce projet ? Les conversations sont gardées.")) return; convs.forEach(c=>{ if(c.pid===p.id) c.pid=null; }); projects=projects.filter(z=>z!==p); saveProj(); persist(); showProjects(); };
-    d.append(t,x); b.appendChild(d);
-  });
-}
-function showProj(p){
-  const b=$("projbody"); b.innerHTML="";
-  const back=mk("button","bigbtn","← Tous les projets"); back.onclick=showProjects;
-  const nw=mk("button","bigbtn","✎ Nouvelle discussion dans « "+p.name+" »"); nw.onclick=()=>{ $("mproj").classList.remove("show"); newChat(p.id); };
-  b.append(back,nw);
-  const list=convs.filter(c=>c.pid===p.id);
-  if(!list.length) b.appendChild(mk("div","empty","Aucune conversation dans ce projet."));
-  list.forEach(c=>{ const d=mk("div","citem"); const t=mk("span",null,c.title); t.onclick=()=>{ $("mproj").classList.remove("show"); openConv(c); }; d.appendChild(t); b.appendChild(d); });
-}
-$("dproj").onclick=()=>{ showProjects(); show("mproj"); };
-/* Explorer : démarrages rapides */
-const IDEAS=[
- ["💡","Expliquer un sujet","Explique-moi simplement, étape par étape : "],
- ["📄","Créer un document","Aide-moi à rédiger un document professionnel sur : "],
- ["💻","Aide informatique","J'ai un problème informatique : "],
- ["🖼️","Analyser une image","Analyse l'image que je vais envoyer et dis-moi ce que tu vois."],
- ["🌍","Traduire","Traduis ce texte en français, puis en anglais : "],
- ["✉️","Écrire un message","Écris un message poli et clair pour : "]
-];
-const eg=$("expgrid");
-IDEAS.forEach(([ic,t,pr])=>{
-  const c=mk("button","xcard"); const b=mk("b",null,ic); c.append(b,document.createTextNode(t));
-  c.onclick=()=>{ $("mexp").classList.remove("show"); newChat(); txt.value=pr; txt.dispatchEvent(new Event("input")); txt.focus(); };
-  eg.appendChild(c);
-});
-$("dexp").onclick=()=>show("mexp");
-}
-function withInstr(t){
-  const ins=localStorage.getItem("feride_instr")||"";
-  return (ins && history.length===0) ? "[Instructions de l'utilisateur : "+ins+"]\n\n"+t : t;
-}
-const dr=$("drawer");
-function openDrawer(){ renderList($("dsearch").value); dr.classList.add("show"); }
-function closeDrawer(){ dr.classList.remove("show"); }
-$("menu").onclick=openDrawer;
-dr.addEventListener("click",e=>{ if(e.target===dr) closeDrawer(); });
-function newChat(pid){ conv=null; curProj=pid||null; history=[]; pending=[]; pendFiles=[]; renderPreviews(); updateMain(); chat.innerHTML=HELLO; closeDrawer(); }
-$("newchat").onclick=()=>newChat(); $("dnew").onclick=()=>newChat();
-function openConv(c){
-  conv=c; curProj=c.pid||null; chat.innerHTML="";
-  c.msgs.forEach(m=>addMsg(m.role,m.text,m.imgs));
-  history=c.msgs.map(m=>({role:m.role==="ai"?"assistant":"user",content:m.text}));
-  closeDrawer();
-}
-function renderList(q){
-  q=(q||"").toLowerCase(); const box=$("convlist"); box.innerHTML="";
-  const list=convs.filter(c=>!q||c.title.toLowerCase().includes(q)||c.msgs.some(m=>(m.text||"").toLowerCase().includes(q)));
-  if(!list.length){ box.innerHTML='<div class="empty">'+(q?"Aucun résultat":"Tes conversations s'enregistrent ici automatiquement.")+'</div>'; return; }
-  list.forEach(c=>{
-    const d=document.createElement("div"); d.className="citem"+(conv&&conv.id===c.id?" act":"");
-    const t=document.createElement("span"); t.textContent=c.title; t.onclick=()=>openConv(c);
-    const x=document.createElement("button"); x.textContent="✕"; x.setAttribute("aria-label","Supprimer");
-    x.onclick=()=>{ if(!confirm("Supprimer cette conversation ?")) return; convs=convs.filter(z=>z!==c); if(conv===c) newChat(); persist(); renderList($("dsearch").value); };
-    d.append(t,x); box.appendChild(d);
-  });
-}
-$("dsearch").addEventListener("input",e=>renderList(e.target.value));
-document.querySelectorAll("[data-close]").forEach(b=>b.onclick=()=>$(b.dataset.close).classList.remove("show"));
-$("dimg").onclick=()=>{
-  const g=$("grid"); g.innerHTML=""; let n=0;
-  convs.forEach(c=>c.msgs.forEach(m=>(m.imgs||[]).forEach(src=>{ const i=document.createElement("img"); i.src=src; g.appendChild(i); n++; })));
-  if(!n) g.innerHTML='<div class="empty" style="grid-column:1/-1">Les photos que tu envoies apparaîtront ici.</div>';
-  closeDrawer(); $("mimg").classList.add("show");
-};
-$("dperso").onclick=()=>{ $("instr").value=localStorage.getItem("feride_instr")||""; closeDrawer(); $("mperso").classList.add("show"); };
-$("isave").onclick=()=>{ localStorage.setItem("feride_instr",$("instr").value.trim()); $("mperso").classList.remove("show"); };
-renderList();
+function attachFiles(event){
+const selected=Array.from(event.target.files||[]);event.target.value="";
+for(const file of selected){
+if(file.size>8*1024*1024){alert(file.name+" dépasse la limite de 8 Mo.");continue}
+const reader=new FileReader();
+reader.onload=()=>{const item={name:file.name,type:file.type||"application/octet-stream",data:String(reader.result).split(",")[1]||""};attachments.push(item);files.unshift({name:item.name,type:item.type,date:Date.now()});save(KEYS.files,files);renderFiles();document.getElementById("txt").placeholder=attachments.length+" fichier(s) prêt(s) à envoyer"};
+reader.onerror=()=>alert("Impossible de lire "+file.name);
+reader.readAsDataURL(file)
+}}
+function renderFiles(){const area=document.getElementById("fileList");area.innerHTML="";files.forEach(file=>{const div=document.createElement("div");div.className="file-row";div.textContent="Fichier : "+file.name;area.appendChild(div)})}
+function renderImages(){const area=document.getElementById("imageGrid");area.innerHTML="";images.forEach(item=>{const img=document.createElement("img");img.src=item.image;img.alt=item.prompt||"Image FERIDE AI";area.appendChild(img)})}
+function addProject(){const input=document.getElementById("projectName"),name=input.value.trim();if(!name)return;projects.unshift({name,date:Date.now()});save(KEYS.projects,projects);input.value="";renderProjects()}
+function renderProjects(){const area=document.getElementById("projectList");area.innerHTML="";projects.forEach(project=>{const div=document.createElement("div");div.className="file-row";div.textContent="Projet : "+project.name;area.appendChild(div)})}
+function openPanel(name){document.getElementById("home").style.display="none";document.getElementById("messages").style.display="none";document.querySelectorAll(".panel").forEach(panel=>panel.style.display="none");const panel=document.getElementById(name);if(panel)panel.style.display="block";renderFiles();renderImages();renderProjects()}
+function closePanels(){document.querySelectorAll(".panel").forEach(panel=>panel.style.display="none");document.getElementById("home").style.display="block";document.getElementById("messages").style.display="flex";renderMessages()}
+function toggleMenu(){const choice=prompt("Menu FERIDE AI\n1 Images\n2 Bibliothèque\n3 Projets\n4 Explorer\n5 Paramètres");const pages={"1":"images","2":"library","3":"projects","4":"explorer","5":"settings"};if(pages[choice])openPanel(pages[choice])}
+function exportData(){const blob=new Blob([JSON.stringify({chats,files,projects,images},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="feride-ai-sauvegarde.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 
-/* ---------- micro : dictée (remplit le champ, on envoie avec le bouton bleu) ---------- */
-let dict=null;
-$("mic").onclick=()=>{
-  if(!SR){ alert("La dictée n'est pas supportée par ce navigateur (utilise Chrome)."); return; }
-  if(dict){ dict.stop(); return; }
-  const base=txt.value ? txt.value+" " : "";
-  dict=new SR(); dict.lang="fr-FR"; dict.interimResults=true; dict.continuous=true;
-  dict.onresult=e=>{
-    let s=""; for(let i=0;i<e.results.length;i++) s+=e.results[i][0].transcript;
-    txt.value=base+s; txt.dispatchEvent(new Event("input"));
-  };
-  dict.onend=()=>{ dict=null; $("mic").classList.remove("on"); };
-  dict.onerror=()=>{};
-  dict.start(); $("mic").classList.add("on");
-};
-
-/* ---------- bouton bleu : envoyer OU conversation vocale ---------- */
-main.onclick=()=>{ if(main.classList.contains("send")) sendText(); else startVoice(); };
-txt.addEventListener("keydown",e=>{ if(e.key==="Enter" && !e.shiftKey && !/Android|iPhone/i.test(navigator.userAgent)){ e.preventDefault(); sendText(); }});
-
-/* ========== CONVERSATION VOCALE NATURELLE ==========
-   Il écoute tout seul, répond tout seul, et s'arrête si tu l'interromps. */
-const V={on:false,state:"listening",rec:null,ctrl:null,spoken:"",queue:[]};
-function setState(s,label){
-  V.state=s; $("orb").className=s;
-  $("vstate").textContent=label||({listening:"Je t'écoute…",thinking:"Je réfléchis…",speaking:"Je parle…"})[s];
+function getSpeechRecognition(){return window.SpeechRecognition||window.webkitSpeechRecognition||null}
+function dictate(){
+if(dictationActive){stopDictation();return}
+const SpeechRecognition=getSpeechRecognition();
+if(!SpeechRecognition){alert("La dictée vocale n'est pas disponible dans ce navigateur.");return}
+if(voiceActive)stopVoice();
+recognitionPurpose="dictation";dictationActive=true;document.getElementById("micButton").classList.add("active");
+recognition=new SpeechRecognition();recognition.lang="fr-FR";recognition.continuous=false;recognition.interimResults=true;
+recognition.onresult=event=>{let result="";for(let i=0;i<event.results.length;i++)result+=event.results[i][0].transcript;document.getElementById("txt").value=result};
+recognition.onerror=()=>stopDictation();
+recognition.onend=()=>{dictationActive=false;document.getElementById("micButton").classList.remove("active");recognition=null;recognitionPurpose=""};
+try{recognition.start()}catch{stopDictation()}
 }
-function startVoice(){
-  if(!SR){ alert("La conversation vocale nécessite Chrome sur Android."); return; }
-  if(dict) dict.stop();
-  V.on=true; $("voice").classList.add("show"); $("vtext").textContent="";
-  setState("listening"); listen();
+function stopDictation(){dictationActive=false;document.getElementById("micButton").classList.remove("active");if(recognition&&recognitionPurpose==="dictation"){try{recognition.stop()}catch{}}recognition=null;recognitionPurpose=""}
+
+function toggleVoice(){
+if(voiceActive){stopVoice();return}
+if(!getSpeechRecognition()){alert("La conversation vocale n'est pas prise en charge. Essaie avec Chrome.");return}
+stopDictation();voiceActive=true;
+const button=document.getElementById("voiceButton");button.classList.add("active");button.title="Terminer la conversation vocale";button.setAttribute("aria-label","Terminer la conversation vocale");
+document.getElementById("voiceIcon").innerHTML='<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>';
+updateVoiceStatus("Je t'écoute…");startListening()
+}
+function updateVoiceStatus(text){document.getElementById("voiceStatus").classList.add("visible");document.getElementById("voiceStatusText").textContent=text}
+function hideVoiceStatus(){document.getElementById("voiceStatus").classList.remove("visible")}
+function startListening(){
+if(!voiceActive||speaking||busy||recognition)return;
+const SpeechRecognition=getSpeechRecognition();if(!SpeechRecognition){stopVoice();return}
+recognitionPurpose="conversation";recognition=new SpeechRecognition();recognition.lang="fr-FR";recognition.continuous=false;recognition.interimResults=false;
+recognition.onstart=()=>updateVoiceStatus("Je t'écoute…");
+recognition.onresult=event=>{const words=event.results[0][0].transcript.trim();if(words&&voiceActive){document.getElementById("txt").value=words;updateVoiceStatus("Je prépare ma réponse…");sendMessage()}};
+recognition.onerror=event=>{recognition=null;if(!voiceActive)return;if(event.error==="not-allowed"||event.error==="service-not-allowed"){stopVoice();alert("Autorise le microphone dans les paramètres du navigateur.");return}scheduleListening(1000)};
+recognition.onend=()=>{recognition=null;if(voiceActive&&!speaking&&!busy)scheduleListening(600)};
+try{recognition.start()}catch{recognition=null;scheduleListening(1000)}
+}
+function scheduleListening(delay){clearTimeout(restartTimer);if(!voiceActive)return;restartTimer=setTimeout(()=>{if(voiceActive&&!speaking&&!busy&&!recognition)startListening()},delay)}
+function speak(text){
+if(!voiceActive)return;
+if(!("speechSynthesis"in window)){updateVoiceStatus("Réponse reçue. Je t'écoute…");scheduleListening(500);return}
+speaking=true;updateVoiceStatus("Je parle…");window.speechSynthesis.cancel();
+const utterance=new SpeechSynthesisUtterance(text);utterance.lang="fr-FR";utterance.rate=1;utterance.pitch=1;
+utterance.onend=()=>{speaking=false;if(voiceActive){updateVoiceStatus("Je t'écoute…");scheduleListening(500)}};
+utterance.onerror=()=>{speaking=false;if(voiceActive)scheduleListening(700)};
+window.speechSynthesis.speak(utterance)
 }
 function stopVoice(){
-  V.on=false; $("voice").classList.remove("show");
-  try{V.rec&&V.rec.abort();}catch(e){} V.rec=null;
-  if(V.ctrl) V.ctrl.abort(); stopSpeak();
+voiceActive=false;speaking=false;clearTimeout(restartTimer);
+if(recognition&&recognitionPurpose==="conversation"){try{recognition.stop()}catch{}}
+recognition=null;recognitionPurpose="";
+if("speechSynthesis"in window)window.speechSynthesis.cancel();
+const button=document.getElementById("voiceButton");button.classList.remove("active");button.title="Démarrer la conversation vocale";button.setAttribute("aria-label","Démarrer la conversation vocale");
+document.getElementById("voiceIcon").innerHTML='<path d="M3 10v4M7 6v12M11 3v18M15 7v10M19 10v4M22 11v2"/>';
+hideVoiceStatus()
 }
-$("vend").onclick=stopVoice;
 
-function listen(){
-  if(!V.on) return;
-  const r=new SR(); V.rec=r; r.lang="fr-FR"; r.interimResults=true; r.continuous=false;
-  r.onresult=e=>{
-    let txtAll="", fin=false;
-    for(let i=e.resultIndex;i<e.results.length;i++){ txtAll+=e.results[i][0].transcript; if(e.results[i].isFinal) fin=true; }
-    txtAll=txtAll.trim(); if(!txtAll) return;
-    // Interruption : l'utilisateur parle pendant que l'IA réfléchit ou parle
-    if(V.state==="speaking" || V.state==="thinking"){
-      if(isEcho(txtAll)) return;            // ignore l'écho de sa propre voix
-      if(V.ctrl) V.ctrl.abort();
-      stopSpeak(); setState("listening");
-    }
-    $("vtext").textContent=txtAll;
-    if(fin) handleVoice(txtAll);
-  };
-  r.onerror=()=>{};
-  r.onend=()=>{ if(V.on) setTimeout(listen,120); };   // il réécoute automatiquement
-  try{ r.start(); }catch(e){ setTimeout(listen,400); }
-}
-function norm(s){return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean);}
-function isEcho(heard){
-  const w=norm(heard); if(!w.length||!V.spoken) return false;
-  const sp=new Set(norm(V.spoken)); const hit=w.filter(x=>sp.has(x)).length;
-  return hit/w.length>0.6;
-}
-async function handleVoice(text){
-  setState("thinking");
-  addMsg("user",text); record("user",text,[]);
-  V.ctrl=new AbortController();
-  try{
-    const r=await callAI(withInstr(text),[],history,V.ctrl.signal);
-    const a=r.text||(r.image?"Voici ton image.":"");
-    history.push({role:"user",content:text},{role:"assistant",content:r.image?"[image générée] "+a:a});
-    showAi(addMsg("ai","…"), a, r.image); record("ai",a,r.image?[r.image]:[]);
-    if(V.on) speak(a);
-  }catch(err){
-    if(err.name==="AbortError") return;
-    addMsg("ai","Erreur : "+err.message).classList.add("err");
-    if(V.on){ setState("listening"); }
-  }
-}
-function clean(t){return t.replace(/```[\s\S]*?```/g," ").replace(/[*_#`>~|]/g,"").replace(/https?:\/\/\S+/g,"").replace(/\s+/g," ").trim();}
-function speak(text){
-  const t=clean(text); if(!t){ setState("listening"); return; }
-  V.spoken=t; setState("speaking");
-  const parts=t.match(/[^.!?\n]+[.!?]*/g)||[t];
-  V.queue=parts.map(p=>p.trim()).filter(Boolean);
-  TTS.cancel(); nextPart();
-}
-function nextPart(){
-  if(!V.on || V.state!=="speaking") return;
-  const p=V.queue.shift();
-  if(!p){ V.spoken=""; setState("listening"); return; }
-  if(typeof SpeechSynthesisUtterance==="undefined"){ V.spoken=""; setState("listening"); return; }
-  const u=new SpeechSynthesisUtterance(p); u.lang="fr-FR"; u.rate=1.05;
-  const v=TTS.getVoices().find(x=>x.lang&&x.lang.startsWith("fr")); if(v) u.voice=v;
-  u.onend=nextPart; u.onerror=nextPart;
-  TTS.speak(u);
-}
-function stopSpeak(){ V.queue=[]; V.spoken=""; TTS.cancel(); }
-TTS.getVoices();
+renderFiles();renderImages();renderProjects();
+if(chats.length){currentChat=chats[0];renderMessages()}else{newChat()}
+if("serviceWorker"in navigator){window.addEventListener("load",()=>{navigator.serviceWorker.register("/service-worker.js").catch(()=>{})})}
 </script>
 </body>
 </html>
