@@ -1,17 +1,22 @@
-
 /* ============================================================
-   FERIDE AI — WORKER v6.0
-   Assistant IA • Images • Photos • Documents
-   Cloudflare Workers + Google Gemini
+   FERIDE AI — WORKER v6.1
+   Chat avec PLAN B automatique : Gemini -> Workers AI -> Groq -> Mistral
+   Images / photos : Gemini
+   Cloudflare Workers
    ============================================================ */
 
-const VERSION = "6.0";
+const VERSION = "6.1";
 
 const API =
   "https://generativelanguage.googleapis.com/v1beta/models/";
 
 const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
+
+// Modèles de secours (modifiables par variables Cloudflare)
+const DEFAULT_CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const DEFAULT_MISTRAL_MODEL = "mistral-small-latest";
 
 const SYSTEM_PROMPT = `
 Tu es FERIDE AI, un assistant intelligent et professionnel.
@@ -139,15 +144,39 @@ function getHistory(body) {
     }));
 }
 
+// Même historique au format OpenAI (Workers AI, Groq, Mistral)
+function toOpenAIMessages(history, message) {
+  const messages = [{
+    role: "system",
+    content: SYSTEM_PROMPT
+  }];
+
+  for (const item of history) {
+    messages.push({
+      role: item.role === "model" ? "assistant" : "user",
+      content: item.parts[0].text
+    });
+  }
+
+  messages.push({
+    role: "user",
+    content: message
+  });
+
+  return messages;
+}
+
 // ------------------------------------------------------------
 // APPEL À GEMINI
 // ------------------------------------------------------------
 
 async function callGemini(env, model, payload) {
   if (!env.GEMINI_API_KEY) {
-    throw new Error(
+    const error = new Error(
       "La clé GEMINI_API_KEY manque dans les secrets Cloudflare."
     );
+    error.status = 401;
+    throw error;
   }
 
   const response = await fetch(
@@ -170,7 +199,9 @@ async function callGemini(env, model, payload) {
   try {
     data = JSON.parse(raw);
   } catch {
-    throw new Error("Réponse Gemini invalide.");
+    const error = new Error("Réponse Gemini invalide.");
+    error.status = response.status || 502;
+    throw error;
   }
 
   if (!response.ok) {
@@ -187,7 +218,7 @@ async function callGemini(env, model, payload) {
 }
 
 // ------------------------------------------------------------
-// LECTURE DE LA RÉPONSE
+// LECTURE DE LA RÉPONSE GEMINI
 // ------------------------------------------------------------
 
 function getParts(data) {
@@ -223,6 +254,123 @@ function extractImage(data) {
 }
 
 // ------------------------------------------------------------
+// PLAN B : AUTRES FOURNISSEURS DE TEXTE
+// ------------------------------------------------------------
+
+async function callWorkersAI(env, messages) {
+  if (!env.AI) {
+    throw new Error("La liaison Workers AI (AI) est absente.");
+  }
+
+  const result = await env.AI.run(
+    env.CF_TEXT_MODEL || DEFAULT_CF_MODEL,
+    {
+      messages,
+      max_tokens: 2048
+    }
+  );
+
+  const text =
+    typeof result === "string"
+      ? result
+      : result?.response ||
+        result?.result?.response ||
+        result?.choices?.[0]?.message?.content ||
+        "";
+
+  if (!String(text).trim()) {
+    throw new Error("Workers AI n'a retourné aucune réponse.");
+  }
+
+  return String(text).trim();
+}
+
+async function callOpenAICompatible(url, key, model, messages) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + key
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      temperature: 0.7,
+      max_tokens: 2048
+    }),
+    signal: AbortSignal.timeout(60000)
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      data.error?.message ||
+      "Erreur fournisseur : HTTP " + response.status
+    );
+  }
+
+  const text = data?.choices?.[0]?.message?.content;
+
+  if (!text || !String(text).trim()) {
+    throw new Error("Réponse vide du fournisseur de secours.");
+  }
+
+  return String(text).trim();
+}
+
+async function fallbackChat(env, history, message) {
+  const messages = toOpenAIMessages(history, message);
+  const providers = [];
+
+  if (env.AI) {
+    providers.push({
+      name: "workers-ai",
+      run: () => callWorkersAI(env, messages)
+    });
+  }
+
+  if (env.GROQ_API_KEY) {
+    providers.push({
+      name: "groq",
+      run: () => callOpenAICompatible(
+        "https://api.groq.com/openai/v1/chat/completions",
+        env.GROQ_API_KEY,
+        env.GROQ_MODEL || DEFAULT_GROQ_MODEL,
+        messages
+      )
+    });
+  }
+
+  if (env.MISTRAL_API_KEY) {
+    providers.push({
+      name: "mistral",
+      run: () => callOpenAICompatible(
+        "https://api.mistral.ai/v1/chat/completions",
+        env.MISTRAL_API_KEY,
+        env.MISTRAL_MODEL || DEFAULT_MISTRAL_MODEL,
+        messages
+      )
+    });
+  }
+
+  let lastError = null;
+
+  for (const provider of providers) {
+    try {
+      const reply = await provider.run();
+      return { reply, provider: provider.name };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError || new Error(
+    "Aucun service de secours n'est configuré."
+  );
+}
+
+// ------------------------------------------------------------
 // ASSISTANT CONVERSATIONNEL
 // ------------------------------------------------------------
 
@@ -240,43 +388,67 @@ async function chat(env, body, message, images) {
 
   const history = getHistory(body);
 
-  const result = await callGemini(
-    env,
-    env.TEXT_MODEL || DEFAULT_TEXT_MODEL,
-    {
-      systemInstruction: {
-        parts: [{
-          text: SYSTEM_PROMPT
-        }]
-      },
-      contents: [
-        ...history,
-        {
-          role: "user",
-          parts
+  try {
+    const result = await callGemini(
+      env,
+      env.TEXT_MODEL || DEFAULT_TEXT_MODEL,
+      {
+        systemInstruction: {
+          parts: [{
+            text: SYSTEM_PROMPT
+          }]
+        },
+        contents: [
+          ...history,
+          {
+            role: "user",
+            parts
+          }
+        ],
+        generationConfig: {
+          temperature: 0.7,
+          maxOutputTokens: 4096
         }
-      ],
-      generationConfig: {
-        temperature: 0.7,
-        maxOutputTokens: 4096
       }
-    }
-  );
-
-  const reply = extractText(result);
-
-  if (!reply) {
-    throw new Error(
-      "Gemini n'a retourné aucune réponse textuelle."
     );
-  }
 
-  return {
-    success: true,
-    action: "chat",
-    assistant: "FERIDE AI",
-    reply
-  };
+    const reply = extractText(result);
+
+    if (!reply) {
+      throw new Error(
+        "Gemini n'a retourné aucune réponse textuelle."
+      );
+    }
+
+    return {
+      success: true,
+      action: "chat",
+      assistant: "FERIDE AI",
+      provider: "gemini",
+      reply
+    };
+
+  } catch (geminiError) {
+    // Les photos ne peuvent être analysées que par Gemini
+    if (images.length > 0) {
+      throw geminiError;
+    }
+
+    try {
+      const backup = await fallbackChat(env, history, message);
+
+      return {
+        success: true,
+        action: "chat",
+        assistant: "FERIDE AI",
+        provider: backup.provider,
+        reply: backup.reply
+      };
+    } catch {
+      // Aucun plan B n'a fonctionné : on renvoie l'erreur Gemini
+      throw geminiError;
+    }
+  }
 }
 
 // ------------------------------------------------------------
@@ -395,6 +567,13 @@ async function generateImage(
 function friendlyError(error) {
   const message = String(error?.message || error);
 
+  // Modèle interdit en gratuit (limite à 0)
+  if (/limit:\s*0/i.test(message)) {
+    return "Ce modèle Gemini n'est pas disponible avec la " +
+      "clé gratuite. Active la facturation sur Google AI Studio " +
+      "ou choisis un autre modèle.";
+  }
+
   if (
     error?.status === 429 ||
     /quota|RESOURCE_EXHAUSTED/i.test(message)
@@ -445,13 +624,6 @@ async function handleApi(request, env, path) {
       success: false,
       error: "Écris un message ou ajoute une photo."
     }, 400);
-  }
-
-  if (!env.GEMINI_API_KEY) {
-    return json({
-      success: false,
-      error: "Le secret GEMINI_API_KEY est absent de Cloudflare."
-    }, 500);
   }
 
   try {
@@ -536,7 +708,12 @@ export default {
         textModel:
           env.TEXT_MODEL || DEFAULT_TEXT_MODEL,
         imageModel:
-          env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL
+          env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
+        backup: {
+          workersAI: !!env.AI,
+          groq: !!env.GROQ_API_KEY,
+          mistral: !!env.MISTRAL_API_KEY
+        }
       });
     }
 
