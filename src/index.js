@@ -1,17 +1,27 @@
 /* ============================================================
-   FERIDE AI — WORKER v6.1
-   Chat avec PLAN B automatique : Gemini -> Workers AI -> Groq -> Mistral
+   FERIDE AI — WORKER v6.2
+   Chat : essaie plusieurs modèles Gemini, puis le plan B
+   (Workers AI -> Groq -> Mistral) et affiche la cause des échecs.
    Images / photos : Gemini
    Cloudflare Workers
    ============================================================ */
 
-const VERSION = "6.1";
+const VERSION = "6.2";
 
 const API =
   "https://generativelanguage.googleapis.com/v1beta/models/";
 
 const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
+
+// Modèles Gemini essayés dans l'ordre si le premier est refusé.
+// Tu peux les remplacer avec la variable TEXT_MODELS
+// (noms séparés par des virgules) dans Cloudflare.
+const DEFAULT_TEXT_FALLBACKS = [
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash-lite"
+];
 
 // Modèles de secours (modifiables par variables Cloudflare)
 const DEFAULT_CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -83,6 +93,11 @@ function getMessage(body) {
   }
 
   return "";
+}
+
+function shorten(text, max = 140) {
+  const value = String(text || "").replace(/\s+/g, " ").trim();
+  return value.length > max ? value.slice(0, max) + "…" : value;
 }
 
 // ------------------------------------------------------------
@@ -254,6 +269,26 @@ function extractImage(data) {
 }
 
 // ------------------------------------------------------------
+// LISTE DES MODÈLES GEMINI À ESSAYER
+// ------------------------------------------------------------
+
+function getTextModels(env) {
+  const list = [];
+
+  if (env.TEXT_MODEL) list.push(env.TEXT_MODEL.trim());
+
+  if (env.TEXT_MODELS) {
+    for (const name of String(env.TEXT_MODELS).split(",")) {
+      if (name.trim()) list.push(name.trim());
+    }
+  } else {
+    list.push(DEFAULT_TEXT_MODEL, ...DEFAULT_TEXT_FALLBACKS);
+  }
+
+  return [...new Set(list)];
+}
+
+// ------------------------------------------------------------
 // PLAN B : AUTRES FOURNISSEURS DE TEXTE
 // ------------------------------------------------------------
 
@@ -305,8 +340,8 @@ async function callOpenAICompatible(url, key, model, messages) {
 
   if (!response.ok) {
     throw new Error(
-      data.error?.message ||
-      "Erreur fournisseur : HTTP " + response.status
+      "HTTP " + response.status + " " +
+      (data.error?.message || "")
     );
   }
 
@@ -319,7 +354,7 @@ async function callOpenAICompatible(url, key, model, messages) {
   return String(text).trim();
 }
 
-async function fallbackChat(env, history, message) {
+async function fallbackChat(env, history, message, problems) {
   const messages = toOpenAIMessages(history, message);
   const providers = [];
 
@@ -328,6 +363,8 @@ async function fallbackChat(env, history, message) {
       name: "workers-ai",
       run: () => callWorkersAI(env, messages)
     });
+  } else {
+    problems.push("Workers AI : liaison AI absente");
   }
 
   if (env.GROQ_API_KEY) {
@@ -340,6 +377,8 @@ async function fallbackChat(env, history, message) {
         messages
       )
     });
+  } else {
+    problems.push("Groq : secret GROQ_API_KEY absent");
   }
 
   if (env.MISTRAL_API_KEY) {
@@ -354,20 +393,18 @@ async function fallbackChat(env, history, message) {
     });
   }
 
-  let lastError = null;
-
   for (const provider of providers) {
     try {
       const reply = await provider.run();
       return { reply, provider: provider.name };
     } catch (error) {
-      lastError = error;
+      problems.push(
+        provider.name + " : " + shorten(error?.message)
+      );
     }
   }
 
-  throw lastError || new Error(
-    "Aucun service de secours n'est configuré."
-  );
+  return null;
 }
 
 // ------------------------------------------------------------
@@ -375,10 +412,10 @@ async function fallbackChat(env, history, message) {
 // ------------------------------------------------------------
 
 async function chat(env, body, message, images) {
-  const parts = [{
-    text: message ||
-      "Analyse cette photo et explique ce que tu observes."
-  }];
+  const text = message ||
+    "Analyse cette photo et explique ce que tu observes.";
+
+  const parts = [{ text }];
 
   for (const image of images) {
     parts.push({
@@ -387,56 +424,76 @@ async function chat(env, body, message, images) {
   }
 
   const history = getHistory(body);
+  const problems = [];
+  let firstError = null;
 
-  try {
-    const result = await callGemini(
-      env,
-      env.TEXT_MODEL || DEFAULT_TEXT_MODEL,
-      {
-        systemInstruction: {
-          parts: [{
-            text: SYSTEM_PROMPT
-          }]
-        },
-        contents: [
-          ...history,
-          {
-            role: "user",
-            parts
+  // 1) Gemini : plusieurs modèles, dans l'ordre
+  for (const model of getTextModels(env)) {
+    try {
+      const result = await callGemini(
+        env,
+        model,
+        {
+          systemInstruction: {
+            parts: [{
+              text: SYSTEM_PROMPT
+            }]
+          },
+          contents: [
+            ...history,
+            {
+              role: "user",
+              parts
+            }
+          ],
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 4096
           }
-        ],
-        generationConfig: {
-          temperature: 0.7,
-          maxOutputTokens: 4096
         }
+      );
+
+      const reply = extractText(result);
+
+      if (!reply) {
+        throw new Error(
+          "Gemini n'a retourné aucune réponse textuelle."
+        );
       }
+
+      return {
+        success: true,
+        action: "chat",
+        assistant: "FERIDE AI",
+        provider: "gemini",
+        model,
+        reply
+      };
+
+    } catch (error) {
+      if (!firstError) firstError = error;
+
+      problems.push(
+        "Gemini " + model + " : " +
+        (error.status ? "HTTP " + error.status + " " : "") +
+        shorten(error?.message, 90)
+      );
+
+      // Clé invalide : inutile d'essayer les autres modèles
+      if (error.status === 401 || error.status === 403) break;
+    }
+  }
+
+  // 2) Plan B (texte seulement : les photos restent sur Gemini)
+  if (images.length === 0) {
+    const backup = await fallbackChat(
+      env,
+      history,
+      text,
+      problems
     );
 
-    const reply = extractText(result);
-
-    if (!reply) {
-      throw new Error(
-        "Gemini n'a retourné aucune réponse textuelle."
-      );
-    }
-
-    return {
-      success: true,
-      action: "chat",
-      assistant: "FERIDE AI",
-      provider: "gemini",
-      reply
-    };
-
-  } catch (geminiError) {
-    // Les photos ne peuvent être analysées que par Gemini
-    if (images.length > 0) {
-      throw geminiError;
-    }
-
-    try {
-      const backup = await fallbackChat(env, history, message);
-
+    if (backup) {
       return {
         success: true,
         action: "chat",
@@ -444,11 +501,17 @@ async function chat(env, body, message, images) {
         provider: backup.provider,
         reply: backup.reply
       };
-    } catch {
-      // Aucun plan B n'a fonctionné : on renvoie l'erreur Gemini
-      throw geminiError;
     }
   }
+
+  const error = new Error(
+    "Aucun service n'a pu répondre.\n- " +
+    problems.join("\n- ")
+  );
+
+  error.status = firstError?.status;
+  error.diagnostic = true;
+  throw error;
 }
 
 // ------------------------------------------------------------
@@ -566,6 +629,11 @@ async function generateImage(
 
 function friendlyError(error) {
   const message = String(error?.message || error);
+
+  // Détail de tous les essais (chat)
+  if (error?.diagnostic) {
+    return message.slice(0, 900);
+  }
 
   // Modèle interdit en gratuit (limite à 0)
   if (/limit:\s*0/i.test(message)) {
@@ -705,8 +773,7 @@ export default {
         version: VERSION,
         chat: !!env.GEMINI_API_KEY,
         image: !!env.GEMINI_API_KEY,
-        textModel:
-          env.TEXT_MODEL || DEFAULT_TEXT_MODEL,
+        textModels: getTextModels(env),
         imageModel:
           env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
         backup: {
