@@ -1,21 +1,40 @@
-*{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%}
-body{background:#0b1220;color:#e8eefc;font-family:system-ui,sans-serif;display:flex;flex-direction:column}
-header{display:flex;align-items:center;gap:12px;padding:12px 14px;background:#0f1a30;border-bottom:1px solid #1d2d52;font-weight:700;color:#4da3ff}
-#burger{background:none;border:0;color:#4da3ff;font-size:24px}
-#menu{position:fixed;top:0;left:-280px;width:270px;height:100%;background:#0f1a30;padding:16px;transition:left .25s;z-index:10;overflow-y:auto}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;max-width:100vw}
+body{height:100dvh;background:#0b1220;color:#e8eefc;font-family:system-ui,sans-serif;display:flex;flex-direction:column}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#0f1a30;border-bottom:1px solid #1d2d52;font-weight:700;color:#4da3ff}
+#burger{background:none;border:0;color:#4da3ff;width:40px;height:40px;display:flex;align-items:center;justify-content:center}
+#shade{position:fixed;inset:0;background:rgba(0,0,0,.5);opacity:0;pointer-events:none;transition:opacity .25s;z-index:9}
+#shade.on{opacity:1;pointer-events:auto}
+#menu{position:fixed;top:0;left:-290px;width:270px;height:100%;background:#0f1a30;padding:16px;transition:left .25s;z-index:10;overflow-y:auto}
 #menu.open{left:0}
 #menu h2{color:#4da3ff;margin-bottom:12px}
 #menu button{display:block;width:100%;text-align:left;background:none;border:0;color:#e8eefc;padding:12px 8px;font-size:16px;border-bottom:1px solid #1d2d52}
 #menu .danger{color:#ff6b6b}
-#chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+#chat{flex:1;min-height:0;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
 .msg p{white-space:pre-wrap;line-height:1.5;word-break:break-word}
-.msg img{max-width:100%;border-radius:12px;margin-top:8px}
+.msg img{max-width:100%;border-radius:12px;display:block}
+.msg p{margin-top:0}
+.msg img + p,.msg img + a + p{margin-top:8px}
 .msg.user{align-self:flex-end;background:#1a56db;padding:10px 14px;border-radius:16px;max-width:85%}
 .msg.ai{align-self:flex-start;max-width:95%}
-#preview{padding:0 14px;color:#4da3ff;font-size:14px}
-footer{display:flex;gap:6px;align-items:center;padding:10px;background:#0f1a30;border-top:1px solid #1d2d52}
-footer button{width:44px;height:44px;border-radius:50%;border:0;background:#1d2d52;color:#fff;font-size:20px;flex:none}
-footer button.on{background:#1a56db}
+.dl{display:inline-block;margin-top:8px;color:#4da3ff;font-size:14px}
+.acts{display:flex;gap:6px;margin-top:4px}
+.acts button{width:36px;height:36px;border:0;background:none;color:#8fa6d6;display:flex;align-items:center;justify-content:center}
+.acts svg{width:20px;height:20px}
+.welcome{margin:auto;text-align:center;padding:10px;display:flex;flex-direction:column;align-items:center;gap:10px}
+.welcome .brain{font-size:56px}
+.welcome h1{font-size:22px;color:#4da3ff}
+.welcome p{color:#8fa6d6}
+.welcome button{width:100%;max-width:300px;padding:12px;border-radius:14px;border:1px solid #1d2d52;background:#0f1a30;color:#e8eefc;font-size:15px}
+#preview{padding:0 14px 6px;color:#4da3ff;font-size:14px}
+#preview:empty{display:none}
+footer{display:flex;align-items:center;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#0f1a30;border-top:1px solid #1d2d52}
+footer>button{flex:0 0 44px;width:44px;height:44px;border-radius:50%;border:0;background:#1d2d52;color:#fff;display:flex;align-items:center;justify-content:center}
+#box{position:relative;flex:1 1 auto;min-width:0;height:44px}
+#input{width:100%;height:44px;border-radius:22px;border:1px solid #1d2d52;background:#0b1220;color:#fff;padding:0 48px 0 16px;font-size:16px;outline:none}
+#bMic{position:absolute;right:4px;top:4px;width:36px;height:36px;border-radius:50%;border:0;background:none;color:#8fa6d6;display:flex;align-items:center;justify-content:center}
+#bMic.rec{color:#ff4d4d}
+#bVoice{background:#fff;color:#0b1220}
+#bVoice.on{background:#1a56db;color:#fff}
 #bSend{background:#1a56db}
-#input{flex:1;min-width:0;height:44px;border-radius:22px;border:1px solid #1d2d52;background:#0b1220;color:#fff;padding:0 16px;font-size:16px}
