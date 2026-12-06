@@ -1,238 +1,575 @@
-// ============================================================
-// FERIDE AI — Worker v5.0  (src/index.js)
-// Chat + création d'images + modification de photos (Gemini)
-// Routes : /api/health  /api/chat  /api/image  (le reste = fichiers du dossier public)
-// Secret requis : GEMINI_API_KEY
-// Réglages optionnels (Variables Cloudflare) : TEXT_MODEL, IMAGE_MODEL
-// ============================================================
 
-const VERSION = "5.0";
+/* ============================================================
+   FERIDE AI — WORKER v6.0
+   Assistant IA • Images • Photos • Documents
+   Cloudflare Workers + Google Gemini
+   ============================================================ */
+
+const VERSION = "6.0";
+
+const API =
+  "https://generativelanguage.googleapis.com/v1beta/models/";
+
 const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
-const API = "https://generativelanguage.googleapis.com/v1beta/models/";
 
-const SYSTEM =
-  "Tu es FERIDE AI, un assistant polyvalent et professionnel. " +
-  "Réponds dans la langue de l'utilisateur (français par défaut). " +
-  "Sois clair, précis et complet.";
+const SYSTEM_PROMPT = `
+Tu es FERIDE AI, un assistant intelligent et professionnel.
 
-// ---------- Détection de la demande (création / modification / chat) ----------
-const RE_CREATE = /(cr[ée]+|g[ée]n[èe]re|dessine|fabrique|r[ée]alise|fais(-moi)?|produis|create|generate|draw|make)\b[^.!?\n]{0,60}\b(image|photo|illustration|affiche|logo|poster|dessin|paysage|visuel|banni[èe]re|flyer|portrait|fond d'[ée]cran|wallpaper|miniature|picture|maison|restaurant|plage)/i;
-const RE_ANALYZE_START = /^\s*(analyse|analyser|d[ée]cris|d[ée]crire|que |qu'|quel|quelle|c'est|explique|lis\b|lire|traduis|r[ée]sume|combien|est-ce|what|describe|read|translate|who|identifie)/i;
-const RE_EDIT = /(modifie|modifier|change|changer|chang[ée]e?s?\b|remplace|ajoute|enl[èe]ve|retire|supprime|efface|place[- ]moi|mets[- ]moi|mettre|transforme|am[ée]liore|retouche|embellis|rends|fais[- ]moi|appara[iî]t|habille|restaure|floute|fond|arri[èe]re-plan|d[ée]cor|plage|restaurant|v[êe]tement|costume|robe|chemise|luminosit|lumi[èe]re|qualit[ée]|edit|replace|remove|add\b|put me|place me|make me|turn)/i;
+LANGUE :
+- Réponds en français par défaut.
+- Comprends et utilises d'autres langues sur demande.
 
-async function detectAction(env, message, hasImages) {
-  if (!hasImages) return RE_CREATE.test(message) ? "create" : "chat";
-  if (RE_ANALYZE_START.test(message)) return "chat";
-  if (RE_EDIT.test(message)) return "edit";
-  // Cas ambigu : on demande au modèle de décider
-  try {
-    const d = await gemini(env, env.TEXT_MODEL || DEFAULT_TEXT_MODEL, {
-      contents: [{ role: "user", parts: [{ text:
-        'Une photo est jointe. Classe cette demande. Réponds uniquement par JSON {"action":"chat"} ou {"action":"edit"}. ' +
-        '"edit" = l\'utilisateur veut MODIFIER la photo (fond, vêtements, décor, qualité...). ' +
-        '"chat" = il veut seulement une analyse, une description ou une réponse écrite.\nDemande : ' + message }] }],
-      generationConfig: { responseMimeType: "application/json" },
-    });
-    const t = textOf(d);
-    const a = JSON.parse(t).action;
-    return a === "edit" ? "edit" : "chat";
-  } catch (e) {
-    return "chat";
-  }
-}
+COMPÉTENCES :
+- Informatique et programmation.
+- HTML, CSS, JavaScript et Python.
+- Windows, Linux, réseaux et bases de données.
+- Cloud, intelligence artificielle et cybersécurité défensive.
+- Électronique, télécommunications et maintenance.
+- Bureautique, mathématiques et enseignement.
+- Documents, rédaction et traduction.
 
-// ---------- Utilitaires ----------
+COMPORTEMENT :
+- Explique simplement, étape par étape.
+- Aide les débutants sans les juger.
+- Donne des réponses précises et utiles.
+- Ne prétends jamais avoir réalisé une action non effectuée.
+- Ne prétends jamais avoir modifié une photo si aucune image
+  modifiée n'a réellement été produite.
+- Évite les répétitions inutiles.
+
+Tu es FERIDE AI.
+Signature du projet : Feride Abdou.
+`;
+
+// ------------------------------------------------------------
+// OUTILS
+// ------------------------------------------------------------
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    }
   });
 }
 
-function parseDataUrl(u) {
-  const m = /^data:([^;]+);base64,(.+)$/s.exec(u || "");
-  return m ? { mime: m[1], data: m[2] } : null;
-}
+function getMessage(body) {
+  const keys = [
+    "message",
+    "text",
+    "prompt",
+    "content",
+    "input",
+    "query",
+    "q",
+    "msg"
+  ];
 
-function getMessage(b) {
-  for (const k of ["message", "text", "prompt", "content", "input", "query", "q", "msg"]) {
-    if (typeof b[k] === "string" && b[k].trim()) return b[k].trim();
-  }
-  if (Array.isArray(b.messages)) {
-    for (let i = b.messages.length - 1; i >= 0; i--) {
-      const m = b.messages[i];
-      if (m && m.role === "user" && typeof m.content === "string" && m.content.trim()) return m.content.trim();
+  for (const key of keys) {
+    if (
+      typeof body[key] === "string" &&
+      body[key].trim()
+    ) {
+      return body[key].trim();
     }
   }
+
   return "";
 }
 
-function getImages(b) {
-  const list = Array.isArray(b.images) ? b.images.slice() : [];
-  if (typeof b.image === "string" && !list.includes(b.image)) list.unshift(b.image);
-  return list.map(parseDataUrl).filter(Boolean).slice(0, 4);
+// ------------------------------------------------------------
+// RÉCUPÉRATION DES PHOTOS
+// ------------------------------------------------------------
+
+function parseImage(value) {
+  if (typeof value !== "string") return null;
+
+  const match = value.match(
+    /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/
+  );
+
+  if (!match) return null;
+
+  return {
+    mimeType: match[1],
+    data: match[2]
+  };
 }
 
-function getHistory(b) {
-  const h = Array.isArray(b.history) ? b.history : [];
-  return h
-    .filter((x) => x && typeof x.content === "string" && x.content.trim() && (x.role === "user" || x.role === "assistant"))
-    .slice(-20);
-}
+function getImages(body) {
+  const values = Array.isArray(body.images)
+    ? [...body.images]
+    : [];
 
-function textOf(d) {
-  const c = d.candidates && d.candidates[0];
-  const parts = (c && c.content && c.content.parts) || [];
-  return parts.filter((p) => p.text).map((p) => p.text).join("\n").trim();
-}
-
-async function gemini(env, model, body) {
-  const r = await fetch(API + model + ":generateContent", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-    body: JSON.stringify(body),
-  });
-  const raw = await r.text();
-  let d = {};
-  try { d = JSON.parse(raw); } catch (e) {}
-  if (!r.ok) {
-    const err = new Error((d.error && d.error.message) || "HTTP " + r.status);
-    err.status = r.status;
-    throw err;
+  if (typeof body.image === "string") {
+    values.unshift(body.image);
   }
-  return d;
+
+  return values
+    .slice(0, 4)
+    .map(parseImage)
+    .filter(Boolean);
 }
 
-function niceError(err, kind) {
-  const m = String(err && err.message ? err.message : err);
-  const s = err && err.status;
-  if (s === 429 || /quota|RESOURCE_EXHAUSTED|billing/i.test(m)) {
-    return kind === "image"
-      ? "Google refuse la génération d'images avec ta clé (quota 0 ou facturation non activée). Active la facturation de ta clé Gemini dans Google AI Studio, puis réessaie."
-      : "Quota Google dépassé pour ta clé Gemini. Vérifie ton forfait et ta facturation dans Google AI Studio.";
-  }
-  if (s === 404 || /not found|no longer available|not supported/i.test(m)) {
-    return "Modèle Google introuvable ou retiré (" + m.slice(0, 120) + "). Change la variable TEXT_MODEL ou IMAGE_MODEL dans Cloudflare.";
-  }
-  if (s === 401 || s === 403 || /API key/i.test(m)) {
-    return "Clé GEMINI_API_KEY invalide ou manquante dans les secrets Cloudflare.";
-  }
-  return m.slice(0, 300);
+// ------------------------------------------------------------
+// HISTORIQUE
+// ------------------------------------------------------------
+
+function getHistory(body) {
+  if (!Array.isArray(body.history)) return [];
+
+  return body.history
+    .filter(item =>
+      item &&
+      ["user", "assistant", "model"].includes(item.role) &&
+      typeof item.content === "string"
+    )
+    .slice(-16)
+    .map(item => ({
+      role:
+        item.role === "assistant" || item.role === "model"
+          ? "model"
+          : "user",
+      parts: [{
+        text: item.content.slice(0, 12000)
+      }]
+    }));
 }
 
-// ---------- Chat (texte + analyse d'images) ----------
-async function chat(env, message, imgs, history) {
-  const contents = history.map((h) => ({
-    role: h.role === "assistant" ? "model" : "user",
-    parts: [{ text: h.content }],
-  }));
-  const parts = [{ text: message || "Analyse cette image." }];
-  imgs.forEach((i) => parts.push({ inlineData: { mimeType: i.mime, data: i.data } }));
-  contents.push({ role: "user", parts });
-  const d = await gemini(env, env.TEXT_MODEL || DEFAULT_TEXT_MODEL, {
-    systemInstruction: { parts: [{ text: SYSTEM }] },
-    contents,
-  });
-  return textOf(d) || "Je n'ai pas pu générer de réponse. Réessaie.";
-}
+// ------------------------------------------------------------
+// APPEL À GEMINI
+// ------------------------------------------------------------
 
-// ---------- Images : création et modification ----------
-const EDIT_PROMPT = (r) =>
-  'Edit the attached photo according to this request: "' + r + '".\n' +
-  "STRICT RULES: keep the exact same person: same face, facial features, skin tone, hair, age and body proportions. " +
-  "Never replace, rebuild or alter the face or the identity. Change ONLY what the request asks " +
-  "(background, clothes, scene, objects, lighting, quality). Keep the pose natural and consistent with the new scene. " +
-  "Photorealistic result, high resolution, natural colors and lighting, realistic skin, correct hands and fingers, " +
-  "no distortions, no added text or watermark. Return the edited image.";
+async function callGemini(env, model, payload) {
+  if (!env.GEMINI_API_KEY) {
+    throw new Error(
+      "La clé GEMINI_API_KEY manque dans les secrets Cloudflare."
+    );
+  }
 
-const CREATE_PROMPT = (r) =>
-  'Create a high-quality, highly detailed, realistic image for this request: "' + r + '".\n' +
-  "Natural colors, good lighting, correct anatomy (no deformed faces or hands), professional composition. " +
-  "If it is a poster, logo or design, make it clean and professional, with legible text in the language of the request. " +
-  "Return the image.";
-
-async function makeImage(env, mode, request, imgs) {
-  const model = env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL;
-  const parts = [{ text: mode === "edit" ? EDIT_PROMPT(request) : CREATE_PROMPT(request) }];
-  imgs.forEach((i) => parts.push({ inlineData: { mimeType: i.mime, data: i.data } }));
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const d = await gemini(env, model, {
-      contents: [{ role: "user", parts }],
-      generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-    });
-    const c = d.candidates && d.candidates[0];
-    const ps = (c && c.content && c.content.parts) || [];
-    const im = ps.find((p) => p.inlineData || p.inline_data);
-    if (im) {
-      const x = im.inlineData || im.inline_data;
-      return "data:" + (x.mimeType || x.mime_type || "image/png") + ";base64," + x.data;
+  const response = await fetch(
+    API + encodeURIComponent(model) + ":generateContent",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": env.GEMINI_API_KEY
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(90000)
     }
-    if (attempt === 0) {
-      parts[0].text += "\n\nIMPORTANT: reply with the generated IMAGE, not only text.";
-    } else {
-      const why = (d.promptFeedback && d.promptFeedback.blockReason) || (c && c.finishReason) || "";
-      const t = textOf(d).slice(0, 200);
-      throw new Error("Aucune image reçue" + (why ? " (" + why + ")" : "") + (t ? " : " + t : ""));
-    }
-  }
-}
+  );
 
-// ---------- Traitement d'une demande ----------
-async function handleApi(request, env, path) {
-  let b;
-  try { b = await request.json(); } catch (e) { return json({ error: "Requête invalide" }, 400); }
-  if (!env.GEMINI_API_KEY) return json({ error: "Secret GEMINI_API_KEY manquant dans Cloudflare." }, 500);
+  const raw = await response.text();
 
-  const message = getMessage(b);
-  const imgs = getImages(b);
-  const history = getHistory(b);
-  if (!message && !imgs.length) return json({ error: "Message vide" }, 400);
-
-  let action;
-  if (path === "/api/image") action = imgs.length ? "edit" : "create";
-  else action = await detectAction(env, message, imgs.length > 0);
+  let data;
 
   try {
-    if (action === "create" || action === "edit") {
-      if (action === "edit" && !imgs.length) action = "create";
-      const image = await makeImage(env, action, message || "Améliore cette photo", imgs);
-      return json({
-        action,
-        image,
-        reply: action === "edit" ? "Voici ta photo modifiée." : "Voici ton image.",
-      });
+    data = JSON.parse(raw);
+  } catch {
+    throw new Error("Réponse Gemini invalide.");
+  }
+
+  if (!response.ok) {
+    const error = new Error(
+      data.error?.message ||
+      "Erreur Gemini : HTTP " + response.status
+    );
+
+    error.status = response.status;
+    throw error;
+  }
+
+  return data;
+}
+
+// ------------------------------------------------------------
+// LECTURE DE LA RÉPONSE
+// ------------------------------------------------------------
+
+function getParts(data) {
+  return data?.candidates?.[0]?.content?.parts || [];
+}
+
+function extractText(data) {
+  return getParts(data)
+    .filter(part => typeof part.text === "string")
+    .map(part => part.text)
+    .join("\n")
+    .trim();
+}
+
+function extractImage(data) {
+  for (const part of getParts(data)) {
+    const image =
+      part.inlineData ||
+      part.inline_data;
+
+    if (image?.data) {
+      return {
+        mimeType:
+          image.mimeType ||
+          image.mime_type ||
+          "image/png",
+        data: image.data
+      };
     }
-    const reply = await chat(env, message, imgs, history);
-    return json({ action: "chat", reply });
-  } catch (err) {
-    return json({ error: niceError(err, action === "chat" ? "text" : "image") }, 502);
+  }
+
+  return null;
+}
+
+// ------------------------------------------------------------
+// ASSISTANT CONVERSATIONNEL
+// ------------------------------------------------------------
+
+async function chat(env, body, message, images) {
+  const parts = [{
+    text: message ||
+      "Analyse cette photo et explique ce que tu observes."
+  }];
+
+  for (const image of images) {
+    parts.push({
+      inlineData: image
+    });
+  }
+
+  const history = getHistory(body);
+
+  const result = await callGemini(
+    env,
+    env.TEXT_MODEL || DEFAULT_TEXT_MODEL,
+    {
+      systemInstruction: {
+        parts: [{
+          text: SYSTEM_PROMPT
+        }]
+      },
+      contents: [
+        ...history,
+        {
+          role: "user",
+          parts
+        }
+      ],
+      generationConfig: {
+        temperature: 0.7,
+        maxOutputTokens: 4096
+      }
+    }
+  );
+
+  const reply = extractText(result);
+
+  if (!reply) {
+    throw new Error(
+      "Gemini n'a retourné aucune réponse textuelle."
+    );
+  }
+
+  return {
+    success: true,
+    action: "chat",
+    assistant: "FERIDE AI",
+    reply
+  };
+}
+
+// ------------------------------------------------------------
+// PROMPT POUR LES IMAGES
+// ------------------------------------------------------------
+
+function buildImagePrompt(message, editing) {
+  if (editing) {
+    return `
+MODIFICATION RÉELLE D'UNE PHOTO FOURNIE.
+
+Demande de l'utilisateur :
+${message}
+
+INSTRUCTIONS :
+1. Modifie réellement la photo d'origine.
+2. Respecte précisément la demande.
+3. Conserve l'identité et le visage de la personne
+   lorsque cela est demandé.
+4. Ne remplace pas une personne par une autre.
+5. Respecte les proportions et la perspective.
+6. Modifie les vêtements, le décor, les objets,
+   la lumière ou l'arrière-plan selon la demande.
+7. Si l'utilisateur demande une plage, un restaurant,
+   un paysage ou un autre décor, crée ce décor.
+8. Produis un résultat visuel réaliste et détaillé.
+9. Ne retourne pas seulement une description textuelle.
+`;
+  }
+
+  return `
+CRÉATION D'UNE NOUVELLE IMAGE.
+
+Description demandée :
+${message}
+
+Crée une image correspondant à la demande.
+Respecte les détails, les couleurs, la composition,
+les objets, l'environnement et l'éclairage.
+Privilégie une qualité visuelle élevée.
+`;
+}
+
+// ------------------------------------------------------------
+// CRÉATION ET MODIFICATION DES IMAGES
+// ------------------------------------------------------------
+
+async function generateImage(
+  env,
+  message,
+  images,
+  editing
+) {
+  if (!message) {
+    throw new Error(
+      "Décris l'image que tu souhaites créer ou modifier."
+    );
+  }
+
+  if (editing && images.length === 0) {
+    throw new Error(
+      "Ajoute une photo avant de demander sa modification."
+    );
+  }
+
+  const parts = [{
+    text: buildImagePrompt(message, editing)
+  }];
+
+  for (const image of images) {
+    parts.push({
+      inlineData: image
+    });
+  }
+
+  const result = await callGemini(
+    env,
+    env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
+    {
+      contents: [{
+        role: "user",
+        parts
+      }],
+      generationConfig: {
+        responseModalities: ["TEXT", "IMAGE"]
+      }
+    }
+  );
+
+  const image = extractImage(result);
+
+  if (!image) {
+    throw new Error(
+      "Aucune image n'a été produite. Vérifie que le modèle " +
+      "IMAGE_MODEL prend en charge la génération d'images."
+    );
+  }
+
+  return {
+    success: true,
+    action: editing ? "edit" : "create",
+    assistant: "FERIDE AI",
+    image:
+      "data:" + image.mimeType +
+      ";base64," + image.data,
+    reply: editing
+      ? "La modification de ta photo est terminée."
+      : "Voici l'image créée selon ta demande."
+  };
+}
+
+// ------------------------------------------------------------
+// GESTION DES ERREURS
+// ------------------------------------------------------------
+
+function friendlyError(error) {
+  const message = String(error?.message || error);
+
+  if (
+    error?.status === 429 ||
+    /quota|RESOURCE_EXHAUSTED/i.test(message)
+  ) {
+    return "Le quota Gemini est dépassé. Réessaie plus tard.";
+  }
+
+  if (
+    error?.status === 401 ||
+    error?.status === 403
+  ) {
+    return "La clé Gemini est invalide ou le modèle n'est pas autorisé.";
+  }
+
+  if (error?.status === 404) {
+    return "Le modèle Gemini demandé est introuvable.";
+  }
+
+  if (/timeout|aborted/i.test(message)) {
+    return "La demande a pris trop de temps. Réessaie.";
+  }
+
+  return message.slice(0, 500);
+}
+
+// ------------------------------------------------------------
+// TRAITEMENT DES ROUTES
+// ------------------------------------------------------------
+
+async function handleApi(request, env, path) {
+  let body;
+
+  try {
+    body = await request.json();
+  } catch {
+    return json({
+      success: false,
+      error: "Le contenu envoyé n'est pas un JSON valide."
+    }, 400);
+  }
+
+  const message = getMessage(body);
+  const images = getImages(body);
+  const mode = body.mode || "auto";
+
+  if (!message && images.length === 0) {
+    return json({
+      success: false,
+      error: "Écris un message ou ajoute une photo."
+    }, 400);
+  }
+
+  if (!env.GEMINI_API_KEY) {
+    return json({
+      success: false,
+      error: "Le secret GEMINI_API_KEY est absent de Cloudflare."
+    }, 500);
+  }
+
+  try {
+    if (path === "/api/image") {
+      const editing = images.length > 0 ||
+        mode === "edit" ||
+        body.action === "edit";
+
+      return json(
+        await generateImage(
+          env,
+          message,
+          images,
+          editing
+        )
+      );
+    }
+
+    if (mode === "create" || mode === "image") {
+      return json(
+        await generateImage(
+          env,
+          message,
+          [],
+          false
+        )
+      );
+    }
+
+    if (mode === "edit" || body.action === "edit") {
+      return json(
+        await generateImage(
+          env,
+          message,
+          images,
+          true
+        )
+      );
+    }
+
+    return json(
+      await chat(env, body, message, images)
+    );
+
+  } catch (error) {
+    return json({
+      success: false,
+      assistant: "FERIDE AI",
+      error: friendlyError(error)
+    }, 502);
   }
 }
 
-// ---------- Point d'entrée ----------
+// ------------------------------------------------------------
+// WORKER CLOUDFLARE
+// ------------------------------------------------------------
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const p = url.pathname;
+    const path = url.pathname;
 
-    if (p === "/api/health" || p === "/api/hello") {
-      return json({
-        ok: true,
-        version: VERSION,
-        textModel: env.TEXT_MODEL || DEFAULT_TEXT_MODEL,
-        imageModel: env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
-        geminiKey: !!env.GEMINI_API_KEY,
+    const headers = new Headers({
+      "Cache-Control": "no-store"
+    });
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers
       });
     }
-    if (p === "/api/chat" || p === "/api/image") {
-      if (request.method !== "POST") return json({ error: "Utilise POST" }, 405);
-      return handleApi(request, env, p);
-    }
-    if (p.startsWith("/api/")) return json({ error: "Route inconnue" }, 404);
 
-    if (env.ASSETS) return env.ASSETS.fetch(request);
-    return new Response("FERIDE AI Worker v" + VERSION, { status: 200 });
-  },
+    if (path === "/api/health") {
+      return json({
+        success: true,
+        online: true,
+        assistant: "FERIDE AI",
+        version: VERSION,
+        chat: !!env.GEMINI_API_KEY,
+        image: !!env.GEMINI_API_KEY,
+        textModel:
+          env.TEXT_MODEL || DEFAULT_TEXT_MODEL,
+        imageModel:
+          env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL
+      });
+    }
+
+    if (
+      path === "/api/chat" ||
+      path === "/api/image"
+    ) {
+      if (request.method !== "POST") {
+        return json({
+          success: false,
+          error: "La méthode POST est obligatoire."
+        }, 405);
+      }
+
+      return handleApi(request, env, path);
+    }
+
+    if (path.startsWith("/api/")) {
+      return json({
+        success: false,
+        error: "Route API inconnue."
+      }, 404);
+    }
+
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
+    }
+
+    return new Response(
+      "FERIDE AI Worker v" + VERSION,
+      {
+        headers
+      }
+    );
+  }
 };
