@@ -206,7 +206,7 @@ input[type=range]{width:100%}
 <div class="voiceov" id="voiceov" hidden data-state="listen">
   <div class="orb" id="orb"></div>
   <div class="vlabel" id="vlabel">Écoute…</div>
-  <div class="vtext" id="vtext">Dis « arrête » pour terminer la conversation.</div>
+  <div class="vtext" id="vtext"></div>
 </div>
 
 <div class="toast" id="toast" hidden></div>
@@ -435,8 +435,7 @@ function renderThread() {
   const th = $("#thread");
   if (!cur || !cur.msgs.length) {
     th.innerHTML = '<div class="welcome"><div class="brain">🧠</div><h1>Bonjour, je suis FERIDE AI.</h1>' +
-      "<p>Pose une question, joins une photo ou un document, ou lance une conversation vocale.</p>" +
-      '<div class="cards">' + WELCOME.map((c, i) => '<button class="card" data-card="' + i + '"><b>' + c[0] + "</b><span>" + c[1] + "</span></button>").join("") + "</div></div>";
+      "<p>Pose une question, joins une photo ou un document, ou lance une conversation vocale.</p></div>";
     return;
   }
   th.innerHTML = cur.msgs.map((m, i) => {
@@ -520,7 +519,7 @@ async function addFiles(list) {
 }
 
 /* ---------- Envoi ---------- */
-const EDIT_RE = /(modifi|chang|transform|remplac|ajout|supprim|enl[eè]v|retir|am[ée]lior|retouch|mets|mettre|habill|d[ée]cor|arri[eè]re[- ]plan|\bfond\b|plage|restaurant|luminosit|posture|v[êe]tement|costume|robe|chemise|enhance|edit|remove|background|rends|pose )/i;
+const EDIT_RE = /(modifi|chang|transform|remplac|ajout|supprim|enl[eè]v|retir|am[ée]lior|retouch|mets|mettre|habill|d[ée]cor|arri[eè]re[- ]plan|\bfond\b|plage|restaurant|luminosit|posture|v[êe]tement|costume|robe|chemise|enhance|edit|remove|background|rends|pose|pays|ville|\blieu\b|voyage|\bFrance\b|\bParis\b)/i;
 const NOEDIT_RE = /(d[ée]cri|analys|expliq|qu['’ ]est|que vois|\blis\b|traduis|r[ée]sum|combien|c['’]est quoi|identifie)/i;
 const CREATE_RE = /((cr[ée]e|g[ée]n[èe]re|dessine|fabrique|produis|imagine|fais)[^.?!]{0,50}(image|photo|illustration|affiche|logo|dessin|paysage|portrait|visuel|banni[eè]re|poster|flyer))|((une?|des) (image|illustration|affiche|logo|visuel) (de|d['’]|du|pour))/i;
 
@@ -684,7 +683,7 @@ function voiceStreamer() {
 }
 
 /* ---------- Conversation vocale mains libres ---------- */
-const V = { on: false, rec: null, phase: "listen", spoken: "" };
+const V = { on: false, rec: null, mic: null, starting: false, phase: "listen", spoken: "" };
 const VLAB = { listen: "Écoute…", think: "Réflexion…", speak: "Réponse vocale", pause: "En pause", stop: "Arrêt" };
 const STOP_RE = /^\W*(arr[êe]t\w*|stop|tais[- ]?toi|silence|[çc]a suffit|attends?|attendez|pause)/i;
 const END_RE = /(fin de (la )?conversation|termine[rz]? la conversation|au revoir|quitte|c['’]est fini|on arr[êe]te tout)/i;
@@ -699,47 +698,108 @@ function isStop(t) { t = (t || "").trim(); return !!t && t.split(/\s+/).length <
 function setPhase(p) {
   V.phase = p; vstate(p);
   // Si l'écoute pendant la réponse est désactivée dans les réglages, on coupe le micro le temps de la voix
-  if (p === "speak" && !S.barge && V.rec) { const r = V.rec; V.rec = null; try { r.abort(); } catch {} }
+
 }
 function voiceStart() {
-  if (!SR) return toast("La conversation vocale demande Chrome sur Android ou ordinateur.");
+  if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)) return toast("La conversation vocale n’est pas disponible sur ce navigateur. Utilise Chrome.");
   if (!cur) newConv();
   V.on = true; $("#voiceov").hidden = false; setPhase("listen"); ensureRec();
 }
 function voiceStop() {
-  V.on = false; stopSpeaking();
+  V.on = false; stopSpeaking(); stopMic();
   if (V.rec) { const r = V.rec; V.rec = null; try { r.abort(); } catch {} }
   vstate("stop"); $("#voiceov").hidden = true;
 }
 function ensureRec() { if (V.on && !V.rec) startRec(); }
-function startRec() {
-  const r = new SR(); r.lang = S.lang; r.interimResults = true; r.continuous = false;
-  let got = "", fatal = false;
-  r.onresult = e => {
-    let t = "", fin = false;
-    for (const x of e.results) { t += x[0].transcript; if (x.isFinal) fin = true; }
-    if (isEnd(t)) { voiceStop(); return; }                       // « fin de la conversation », « au revoir »…
-    const stopW = isStop(t);
-    if (V.phase !== "listen") {                                  // l'assistant réfléchit ou parle
-      if (!stopW && isEcho(t)) return;                           // simple écho de sa propre voix : on ignore
-      abortChat(); stopSpeaking(); setPhase("listen");           // tu l'interromps : il se tait et t'écoute
-      if (stopW) { got = ""; return; }
-    } else if (stopW) { voiceStop(); return; }                   // « arrête » quand il ne parle pas : fin
-    if (fin) { got = t; setPhase("think"); try { r.stop(); } catch {} }
+
+/* Écoute silencieuse : le téléphone enregistre ta voix (aucun bip de Chrome),
+   détecte la fin de ta phrase, puis le serveur la transcrit. */
+function blobToB64(blob) {
+  return new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result).split(",")[1]); f.onerror = rej; f.readAsDataURL(blob); });
+}
+async function transcribe(blob) {
+  const audio = await blobToB64(blob);
+  const mimeType = (blob.type || "audio/webm").split(";")[0];
+  const r = await fetch(API_BASE + "/api/transcribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ audio, mimeType, lang: S.lang }) });
+  let d; try { d = await r.json(); } catch { throw new Error("Réponse invalide du serveur."); }
+  if (!r.ok || d.success === false) throw new Error(d.error || "Transcription impossible.");
+  return d.text || "";
+}
+function stopMic() {
+  const m = V.mic; V.mic = null; if (!m) return;
+  m.dead = true; cancelAnimationFrame(m.raf);
+  try { if (m.rec && m.rec.state !== "inactive") m.rec.stop(); } catch {}
+  try { m.stream.getTracks().forEach(t => t.stop()); } catch {}
+  try { m.ctx.close(); } catch {}
+}
+async function startRec() {
+  if (V.starting || V.mic) return;
+  V.starting = true;
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { V.starting = false; toast("Autorise le microphone dans les réglages du navigateur."); voiceStop(); return; }
+  V.starting = false;
+  if (!V.on) { stream.getTracks().forEach(t => t.stop()); return; }
+
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+  an.fftSize = 1024; src.connect(an);
+  const buf = new Uint8Array(an.fftSize);
+  const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+  const m = { stream, ctx, rec: null, raf: 0, dead: false };
+  V.mic = m;
+
+  let rec = null, chunks = [], speaking = false, speechStart = 0, lastVoice = 0, noise = 0.012, calib = 0, interrupted = false, t0 = performance.now();
+  const startUtt = () => {
+    if (rec) return;
+    chunks = []; rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined); m.rec = rec;
+    rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.start(250);
   };
-  r.onerror = e => {
-    if (e.error === "not-allowed" || e.error === "service-not-allowed") { fatal = true; toast("Autorise le microphone dans les réglages du navigateur."); voiceStop(); }
-    else if (e.error === "network") { fatal = true; toast("La conversation vocale demande une connexion Internet."); voiceStop(); }
+  const endUtt = (send) => {
+    const r = rec; rec = null; m.rec = null;
+    if (!r || r.state === "inactive") return;
+    r.onstop = async () => {
+      const blob = new Blob(chunks, { type: r.mimeType || type || "audio/webm" }); chunks = [];
+      if (!send || m.dead || !V.on || blob.size < 2500) return;
+      let text = "";
+      try { text = await transcribe(blob); }
+      catch (e) { if (V.on) { toast(e.message || "Transcription impossible."); if (V.phase === "think") setPhase("listen"); } return; }
+      text = (text || "").trim();
+      if (!V.on) return;
+      if (!text) { if (V.phase === "think") setPhase("listen"); return; }
+      if (isEnd(text)) { voiceStop(); return; }
+      const stopW = isStop(text);
+      if (V.phase === "speak" || V.phase === "think" && interrupted) {
+        if (!stopW && isEcho(text)) return;
+      }
+      if (stopW) { if (V.phase === "listen" && !interrupted) { voiceStop(); } else { abortChat(); stopSpeaking(); setPhase("listen"); } return; }
+      abortChat(); stopSpeaking(); handleVoice(text);
+    };
+    try { r.stop(); } catch {}
   };
-  r.onend = () => {
-    if (V.rec !== r) return; V.rec = null;
-    if (!V.on || fatal) return;
-    if (got.trim()) handleVoice(got.trim());
-    if (V.phase === "speak" && !S.barge) return;
-    setTimeout(ensureRec, 200);
+
+  const tick = () => {
+    if (m.dead || V.mic !== m) return;
+    an.getByteTimeDomainData(buf);
+    let s = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; }
+    const rms = Math.sqrt(s / buf.length), now = performance.now();
+    if (now - t0 < 600) { noise = Math.max(noise, Math.min(rms * 1.5, 0.05)); calib++; }
+    const talking = V.phase === "speak" ? rms > Math.max(noise * 3.2, 0.06) : rms > Math.max(noise * 2.4, 0.022);
+    if (talking) {
+      lastVoice = now;
+      if (!speaking) { speaking = true; speechStart = now; interrupted = V.phase !== "listen"; startUtt(); }
+    } else if (speaking && now - lastVoice > (V.phase === "listen" ? 1100 : 700)) {
+      speaking = false;
+      const dur = lastVoice - speechStart;
+      endUtt(dur > 350);
+      if (V.phase === "think" || V.phase === "speak") interrupted = false;
+    }
+    if (speaking && now - speechStart > 45000) { speaking = false; endUtt(true); }
+    if (!speaking && !talking && V.phase === "listen" && !rec) noise = noise * 0.995 + Math.min(rms, 0.04) * 0.005;
+    m.raf = requestAnimationFrame(tick);
   };
-  V.rec = r;
-  try { r.start(); } catch { V.rec = null; setTimeout(ensureRec, 500); }
+  m.raf = requestAnimationFrame(tick);
 }
 async function handleVoice(text) {
   if (busy) { abortChat(); for (let k = 0; k < 40 && busy; k++) await new Promise(x => setTimeout(x, 50)); }
@@ -797,7 +857,7 @@ function renderPage(v) {
     p._T = T;
   } else if (v === "explore") {
     const T = [["Informatique", "Explique-moi les bases de l’informatique, étape par étape."], ["Réseaux", "Explique comment fonctionne un réseau local (IP, DNS, routeur)."], ["Linux", "Donne-moi les 20 commandes Linux essentielles avec des exemples."], ["Programmation", "Aide-moi à apprendre JavaScript en partant de zéro."], ["Android et APK", "Explique comment transformer un site PWA en application Android (APK)."], ["Intelligence artificielle", "Explique simplement comment fonctionne une IA comme toi."], ["Électronique", "Explique les bases de l’électronique : tension, courant, résistance."], ["Cybersécurité défensive", "Donne les bonnes pratiques pour protéger un ordinateur et un compte."]];
-    p.innerHTML = '<h2>Explorer</h2><div class="cards">' + T.map((t, i) => '<button class="card" data-exp="' + i + '"><b>' + t[0] + "</b></button>").join("") + "</div>";
+    p.innerHTML = '<h2>Explorer</h2><div class="cards">' + WELCOME.map((c, i) => '<button class="card" data-card="' + i + '"><b>' + c[0] + "</b><span>" + c[1] + "</span></button>").join("") + T.map((t, i) => '<button class="card" data-exp="' + i + '"><b>' + t[0] + "</b></button>").join("") + "</div>";
     p._T = T;
   } else if (v === "settings") {
     const langs = [["fr-FR", "Français"], ["en-US", "English"], ["ar-SA", "العربية"], ["es-ES", "Español"], ["pt-BR", "Português"], ["de-DE", "Deutsch"], ["it-IT", "Italiano"]];
@@ -878,8 +938,9 @@ document.addEventListener("click", async e => {
     }
   } else if (d.card !== undefined) {
     const w = WELCOME[+d.card][2];
+    if (view !== "chat") show("chat");
     if (w === "@photo") $("#file").click();
-    else if (w === "@code") { newConv(true); renderConvs(); inp.value = "Crée un projet : "; autosize(); inp.focus(); toast("Mode FERIDE CODE activé."); }
+    else if (w === "@code") { newConv(true); renderThread(); renderConvs(); inp.value = "Crée un projet : "; autosize(); inp.focus(); toast("Mode FERIDE CODE activé."); }
     else { inp.value = w; autosize(); inp.focus(); }
   } else if (d.rm !== undefined) {
     pending.splice(+d.rm, 1); renderChips();
