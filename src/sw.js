@@ -1,107 +1,43 @@
+/* FERIDE AI — Service worker v7
+   Réseau d'abord (toujours la dernière version), cache en secours hors connexion. */
+const CACHE = "feride-ai-v7";
+const STATIC = ["./", "./index.html", "./manifest.webmanifest"];
 
-// ============================================================
-// FERIDE AI — Service Worker
-// Version : 1.0
-// Application PWA — Cache et mode hors connexion
-// ============================================================
-
-const CACHE_NAME = "feride-ai-v1";
-
-const APP_FILES = [
-  "/",
-  "/index.html",
-  "/style.css",
-  "/manifest.json"
-];
-
-// INSTALLATION
-self.addEventListener("install", (event) => {
+self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      await cache.addAll(APP_FILES);
-    })
+    caches.open(CACHE)
+      .then(cache => cache.addAll(STATIC).catch(() => {}))
+      .then(() => self.skipWaiting())
   );
-
-  self.skipWaiting();
 });
 
-// ACTIVATION
-self.addEventListener("activate", (event) => {
+self.addEventListener("activate", event => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      )
-    )
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
-
-  self.clients.claim();
 });
 
-// REQUÊTES RÉSEAU
-self.addEventListener("fetch", (event) => {
+self.addEventListener("fetch", event => {
   const request = event.request;
+  if (request.method !== "GET") return;
+
   const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/")) return;
 
-  // Ne pas intercepter les API ni les autres domaines
-  if (
-    request.method !== "GET" ||
-    url.origin !== self.location.origin ||
-    url.pathname.startsWith("/api/")
-  ) {
-    return;
-  }
-
-  // Navigation : réseau d'abord, cache en secours
-  if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put("/index.html", copy);
-            });
-          }
-          return response;
-        })
-        .catch(async () => {
-          return (
-            await caches.match("/index.html")
-          ) || Response.error();
-        })
-    );
-
-    return;
-  }
-
-  // Fichiers statiques : cache d'abord
   event.respondWith(
-    caches.match(request).then(async (cached) => {
-      if (cached) return cached;
-
-      try {
-        const response = await fetch(request);
-
-        if (response.ok) {
+    fetch(request)
+      .then(response => {
+        if (response && response.ok) {
           const copy = response.clone();
-          const cache = await caches.open(CACHE_NAME);
-          await cache.put(request, copy);
+          caches.open(CACHE).then(cache => cache.put(request, copy));
         }
-
         return response;
-      } catch (error) {
-        return Response.error();
-      }
-    })
+      })
+      .catch(() =>
+        caches.match(request).then(hit => hit || caches.match("./index.html"))
+      )
   );
-});
-
-// MESSAGE DE MISE À JOUR
-self.addEventListener("message", (event) => {
-  if (event.data === "SKIP_WAITING") {
-    self.skipWaiting();
-  }
 });
