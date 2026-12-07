@@ -205,11 +205,7 @@ input[type=range]{width:100%}
 <div class="voiceov" id="voiceov" hidden data-state="listen">
   <div class="orb" id="orb"></div>
   <div class="vlabel" id="vlabel">Écoute…</div>
-  <div class="vtext" id="vtext"></div>
-  <div class="vbtns">
-    <button class="btn alt" id="vPause">Pause</button>
-    <button class="btn danger" id="vStop">Arrêter</button>
-  </div>
+  <div class="vtext" id="vtext">Dis « arrête » pour terminer la conversation.</div>
 </div>
 
 <div class="toast" id="toast" hidden></div>
@@ -230,7 +226,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c =>
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- Réglages ---------- */
-const S = Object.assign({ lang: "fr-FR", rate: 1, volume: 1, voice: "" },
+const S = Object.assign({ lang: "fr-FR", rate: 1, volume: 1, voice: "", barge: true },
   (() => { try { return JSON.parse(localStorage.getItem("feride_settings") || "{}"); } catch { return {}; } })());
 const saveSettings = () => { try { localStorage.setItem("feride_settings", JSON.stringify(S)); } catch {} };
 
@@ -346,12 +342,16 @@ function md(src) {
 }
 
 /* ---------- Appels réseau ---------- */
+let chatCtrl = null, userAbort = false;
+function abortChat() { if (chatCtrl) { userAbort = true; try { chatCtrl.abort(); } catch {} } }
 async function apiStream(body, onChunk) {
+  userAbort = false; chatCtrl = new AbortController();
+  const killer = setTimeout(() => { try { chatCtrl.abort(); } catch {} }, 120000);
   const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ stream: true }, body)) };
-  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) opts.signal = AbortSignal.timeout(120000);
+  opts.signal = chatCtrl.signal;
   let r;
   try { r = await fetch(API_BASE + "/api/chat", opts); }
-  catch { throw new Error(navigator.onLine ? "Le serveur est injoignable. Réessaie dans un instant." : "Tu es hors connexion."); }
+  catch (e) { clearTimeout(killer); if (userAbort) throw e; throw new Error(navigator.onLine ? "Le serveur est injoignable. Réessaie dans un instant." : "Tu es hors connexion."); }
   const ct = r.headers.get("content-type") || "";
   if (!r.ok || ct.includes("application/json") || !r.body) {
     let d = null; try { d = await r.json(); } catch {}
@@ -373,6 +373,7 @@ async function apiStream(body, onChunk) {
       if (d.t) { full += d.t; onChunk(d.t); }
     }
   }
+  clearTimeout(killer);
   if (!full) throw new Error("Aucune réponse reçue.");
   return full;
 }
@@ -461,6 +462,7 @@ function typing(on) {
 
 /* ---------- Pièces jointes ---------- */
 function renderChips() {
+  if (typeof updateMain === "function" && typeof inp !== "undefined") updateMain();
   $("#chips").innerHTML = pending.map((p, i) =>
     '<div class="chip">' + (p.kind === "image" ? '<img src="' + p.dataUrl + '" alt="">' : "<span>📄</span>") +
     '<span class="n">' + esc(p.name) + '</span><button class="x" data-rm="' + i + '" aria-label="Retirer">×</button></div>').join("");
@@ -574,9 +576,9 @@ async function send(text, opts) {
           else if (!raf) raf = requestAnimationFrame(upd);
         });
       } catch (e) {
-        if (first) cur.msgs.push({ role: "assistant", content: "⚠️ " + (e.message || "Erreur inconnue."), error: true });
-        else msg.content += "\n\n⚠️ " + (e.message || "Erreur inconnue.");
-        reply = "";
+        if (userAbort) { reply = msg.content; }   // interruption voulue par l'utilisateur : on garde ce qui a été dit
+        else if (first) { cur.msgs.push({ role: "assistant", content: "⚠️ " + (e.message || "Erreur inconnue."), error: true }); reply = ""; }
+        else { msg.content += "\n\n⚠️ " + (e.message || "Erreur inconnue."); reply = ""; }
       }
     }
   } catch (e) {
@@ -658,8 +660,9 @@ function voiceStreamer() {
   };
   const enqueue = t => {
     const p = plain(t); if (!p) return;
+    V.spoken += " " + p;
     (p.match(/.{1,170}(\s|$)/g) || [p]).forEach(x => { if (x.trim()) q.push(x.trim()); });
-    if (!started) { started = true; vstate("speak"); }
+    if (!started) { started = true; setPhase("speak"); }
     pump();
   };
   return {
@@ -680,29 +683,48 @@ function voiceStreamer() {
 }
 
 /* ---------- Conversation vocale mains libres ---------- */
-const V = { on: false, paused: false, rec: null };
+const V = { on: false, rec: null, phase: "listen", spoken: "" };
 const VLAB = { listen: "Écoute…", think: "Réflexion…", speak: "Réponse vocale", pause: "En pause", stop: "Arrêt" };
+const STOP_RE = /^\W*(arr[êe]t\w*|stop|tais[- ]?toi|silence|[çc]a suffit|attends?|attendez|pause)/i;
+const END_RE = /(fin de (la )?conversation|termine[rz]? la conversation|au revoir|quitte|c['’]est fini|on arr[êe]te tout)/i;
+const norm = s => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\u0600-\u06ff\s]/g, " ").split(/\s+/).filter(Boolean);
+function isEnd(t) { t = (t || "").trim(); return !!t && t.split(/\s+/).length <= 6 && END_RE.test(t); }
+function isEcho(t) {            // ce que le micro entend est-il juste la voix de l'assistant ?
+  const w = norm(t); if (w.length < 2) return true;
+  const sp = new Set(norm(V.spoken)); return w.filter(x => sp.has(x)).length / w.length >= 0.6;
+}
 function vstate(s) { $("#voiceov").dataset.state = s; $("#vlabel").textContent = VLAB[s]; }
+function isStop(t) { t = (t || "").trim(); return !!t && t.split(/\s+/).length <= 4 && STOP_RE.test(t); }
+function setPhase(p) {
+  V.phase = p; vstate(p);
+  // Si l'écoute pendant la réponse est désactivée dans les réglages, on coupe le micro le temps de la voix
+  if (p === "speak" && !S.barge && V.rec) { const r = V.rec; V.rec = null; try { r.abort(); } catch {} }
+}
 function voiceStart() {
   if (!SR) return toast("La conversation vocale demande Chrome sur Android ou ordinateur.");
   if (!cur) newConv();
-  V.on = true; V.paused = false; $("#vPause").textContent = "Pause"; $("#vtext").textContent = "";
-  $("#voiceov").hidden = false; listen();
+  V.on = true; $("#voiceov").hidden = false; setPhase("listen"); ensureRec();
 }
 function voiceStop() {
-  V.on = false; V.paused = false; stopSpeaking();
-  if (V.rec) { try { V.rec.abort(); } catch {} V.rec = null; }
+  V.on = false; stopSpeaking();
+  if (V.rec) { const r = V.rec; V.rec = null; try { r.abort(); } catch {} }
   vstate("stop"); $("#voiceov").hidden = true;
 }
-function listen() {
-  if (!V.on || V.paused) return;
-  vstate("listen");
+function ensureRec() { if (V.on && !V.rec) startRec(); }
+function startRec() {
   const r = new SR(); r.lang = S.lang; r.interimResults = true; r.continuous = false;
   let got = "", fatal = false;
   r.onresult = e => {
     let t = "", fin = false;
     for (const x of e.results) { t += x[0].transcript; if (x.isFinal) fin = true; }
-    if (fin) { got = t; try { r.stop(); } catch {} }
+    if (isEnd(t)) { voiceStop(); return; }                       // « fin de la conversation », « au revoir »…
+    const stopW = isStop(t);
+    if (V.phase !== "listen") {                                  // l'assistant réfléchit ou parle
+      if (!stopW && isEcho(t)) return;                           // simple écho de sa propre voix : on ignore
+      abortChat(); stopSpeaking(); setPhase("listen");           // tu l'interromps : il se tait et t'écoute
+      if (stopW) { got = ""; return; }
+    } else if (stopW) { voiceStop(); return; }                   // « arrête » quand il ne parle pas : fin
+    if (fin) { got = t; setPhase("think"); try { r.stop(); } catch {} }
   };
   r.onerror = e => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") { fatal = true; toast("Autorise le microphone dans les réglages du navigateur."); voiceStop(); }
@@ -710,27 +732,23 @@ function listen() {
   };
   r.onend = () => {
     if (V.rec !== r) return; V.rec = null;
-    if (!V.on || V.paused || fatal) return;
-    if (got.trim()) handleVoice(got.trim()); else setTimeout(listen, 250);
+    if (!V.on || fatal) return;
+    if (got.trim()) handleVoice(got.trim());
+    if (V.phase === "speak" && !S.barge) return;
+    setTimeout(ensureRec, 200);
   };
   V.rec = r;
-  try { r.start(); } catch { setTimeout(listen, 500); }
+  try { r.start(); } catch { V.rec = null; setTimeout(ensureRec, 500); }
 }
 async function handleVoice(text) {
-  vstate("think");
-  if (!window.speechSynthesis) { await send(text, { voice: true }); if (V.on && !V.paused) listen(); return; }
+  if (busy) { abortChat(); for (let k = 0; k < 40 && busy; k++) await new Promise(x => setTimeout(x, 50)); }
+  V.spoken = "";
+  setPhase("think");
+  if (!window.speechSynthesis) { await send(text, { voice: true }); if (V.on) { setPhase("listen"); ensureRec(); } return; }
   const vs = voiceStreamer();
   await send(text, { voice: true, onText: t => vs.push(t) });
-  if (!V.on || V.paused) return;
-  vs.finish(() => { if (V.on && !V.paused) listen(); });
-}
-function voicePause() {
   if (!V.on) return;
-  if (!V.paused) {
-    V.paused = true; stopSpeaking();
-    if (V.rec) { const r = V.rec; V.rec = null; try { r.abort(); } catch {} }
-    vstate("pause"); $("#vPause").textContent = "Reprendre";
-  } else { V.paused = false; $("#vPause").textContent = "Pause"; listen(); }
+  vs.finish(() => { if (V.on) { setPhase("listen"); ensureRec(); } });
 }
 
 /* ---------- Pages secondaires ---------- */
@@ -788,12 +806,14 @@ function renderPage(v) {
       '<label class="field"><span>Voix</span><select id="sVoice"><option value="">Automatique</option>' + vs.filter(v => v.lang.startsWith(S.lang.slice(0, 2))).map(v => '<option value="' + esc(v.voiceURI) + '"' + (S.voice === v.voiceURI ? " selected" : "") + ">" + esc(v.name) + "</option>").join("") + "</select></label>" +
       '<label class="field"><span>Vitesse de la voix</span><input type="range" id="sRate" min="0.6" max="1.6" step="0.1" value="' + S.rate + '"></label>' +
       '<label class="field"><span>Volume</span><input type="range" id="sVol" min="0" max="1" step="0.1" value="' + S.volume + '"></label>' +
+      '<label class="field"><span><input type="checkbox" id="sBarge"' + (S.barge ? " checked" : "") + '> Écouter pendant que FERIDE AI parle (pour pouvoir dire « arrête »)</span></label>' +
       '<div class="row2"><button class="btn alt" id="sTest">Tester la voix</button></div>' +
       '<h2>À propos</h2><p class="hint">FERIDE AI — interface v' + VERSION_UI + (S._ver ? " — serveur v" + esc(S._ver) : "") + "<br>Signature : Feride Abdou</p>";
     $("#sLang").onchange = e => { S.lang = e.target.value; S.voice = ""; saveSettings(); renderPage("settings"); };
     $("#sVoice").onchange = e => { S.voice = e.target.value; saveSettings(); };
     $("#sRate").oninput = e => { S.rate = +e.target.value; saveSettings(); };
     $("#sVol").oninput = e => { S.volume = +e.target.value; saveSettings(); };
+    $("#sBarge").onchange = e => { S.barge = e.target.checked; saveSettings(); };
     $("#sTest").onclick = () => speak("Bonjour, je suis FERIDE AI.");
   } else if (v === "space") {
     p.innerHTML = "<h2>Mon espace</h2>" +
@@ -813,7 +833,14 @@ function renderPage(v) {
 
 /* ---------- Événements ---------- */
 const inp = $("#inp");
-function autosize() { inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 120) + "px"; }
+const VOICE_SVG = '<path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/>', SEND_SVG = '<path d="M12 19V5M5 12l7-7 7 7"/>';
+function updateMain() {
+  const has = inp.value.trim().length > 0 || pending.length > 0, b = $("#voiceBtn"), m = has ? "send" : "voice";
+  if (b.dataset.m === m) return;
+  b.dataset.m = m; b.querySelector("svg").innerHTML = has ? SEND_SVG : VOICE_SVG;
+  b.setAttribute("aria-label", has ? "Envoyer" : "Conversation vocale");
+}
+function autosize() { inp.style.height = "auto"; inp.style.height = Math.min(inp.scrollHeight, 120) + "px"; updateMain(); }
 inp.addEventListener("input", autosize);
 inp.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(inp.value); }
@@ -821,10 +848,8 @@ inp.addEventListener("keydown", e => {
 $("#attachBtn").onclick = () => $("#file").click();
 $("#file").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
 $("#micBtn").onclick = toggleMic;
-$("#voiceBtn").onclick = voiceStart;
-$("#vPause").onclick = voicePause;
-$("#vStop").onclick = voiceStop;
-$("#orb").onclick = () => { if (V.on && !V.paused && $("#voiceov").dataset.state === "speak") { stopSpeaking(); listen(); } };
+$("#voiceBtn").onclick = () => { if ($("#voiceBtn").dataset.m === "send") send(inp.value); else voiceStart(); };
+$("#orb").onclick = voiceStop;
 
 function side(open) { $("#side").classList.toggle("open", open); $("#scrim").classList.toggle("open", open); }
 $("#menuBtn").onclick = () => side(true);
