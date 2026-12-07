@@ -1,13 +1,13 @@
 /* ============================================================
-   FERIDE AI — WORKER v6.3
+   FERIDE AI — WORKER v6.4
    Chat : plusieurs modèles Gemini, puis plan B
    (Workers AI -> Groq -> Mistral). Images / photos : Gemini.
-   Nouveautés v6.3 : PDF joints, mode vocal, mode code,
-   CORS (GitHub Pages), limites de taille, prompt corrigé.
+   v6.4 : réponses en streaming (affichage dès les premiers mots),
+   mode vocal plus court, PDF joints, mode code, CORS.
    Routes : /api/health  /api/chat  /api/image
    ============================================================ */
 
-const VERSION = "6.3";
+const VERSION = "6.4";
 
 const API = "https://generativelanguage.googleapis.com/v1beta/models/";
 
@@ -111,6 +111,15 @@ function shorten(text, max = 140) {
   return value.length > max ? value.slice(0, max) + "…" : value;
 }
 
+function genConfig(env, body) {
+  const cfg = { temperature: 0.7, maxOutputTokens: body.voice ? 500 : 4096 };
+  // Option vitesse : variable Cloudflare THINKING_BUDGET (ex. 0) pour limiter la réflexion interne.
+  if (env.THINKING_BUDGET !== undefined && env.THINKING_BUDGET !== "" && !isNaN(Number(env.THINKING_BUDGET))) {
+    cfg.thinkingConfig = { thinkingBudget: Number(env.THINKING_BUDGET) };
+  }
+  return cfg;
+}
+
 function systemFor(body) {
   let system = SYSTEM_PROMPT;
   if (body.voice) system += VOICE_ADD;
@@ -170,7 +179,7 @@ function getHistory(body) {
       typeof item.content === "string" &&
       item.content.trim()
     )
-    .slice(-16)
+    .slice(body.voice ? -8 : -16)
     .map(item => ({
       role: item.role === "assistant" || item.role === "model" ? "model" : "user",
       parts: [{ text: item.content.slice(0, 12000) }]
@@ -247,6 +256,14 @@ function extractText(data) {
     .map(part => part.text)
     .join("\n")
     .trim();
+}
+
+// Version sans trim() : indispensable en streaming (les espaces entre morceaux comptent)
+function extractRaw(data) {
+  return getParts(data)
+    .filter(part => typeof part.text === "string" && !part.thought)
+    .map(part => part.text)
+    .join("");
 }
 
 function extractImage(data) {
@@ -407,7 +424,7 @@ async function chat(env, body, message, images, files) {
       const result = await callGemini(env, model, {
         systemInstruction: { parts: [{ text: system }] },
         contents: [...history, { role: "user", parts }],
-        generationConfig: { temperature: 0.7, maxOutputTokens: 4096 }
+        generationConfig: genConfig(env, body)
       });
 
       const reply = extractText(result);
@@ -457,6 +474,149 @@ async function chat(env, body, message, images, files) {
   error.status = firstError?.status;
   error.diagnostic = true;
   throw error;
+}
+
+// ------------------------------------------------------------
+// CHAT EN STREAMING (affichage dès les premiers mots)
+// ------------------------------------------------------------
+
+function streamChat(env, body, message, images, files, ctx) {
+  const text = message ||
+    (files.length
+      ? "Analyse ce document et résume son contenu."
+      : "Analyse cette photo et explique ce que tu observes.");
+
+  const parts = [{ text }];
+  for (const image of images) parts.push({ inlineData: image });
+  for (const file of files) parts.push({ inlineData: file });
+
+  const system = systemFor(body);
+  const history = getHistory(body);
+  const problems = [];
+
+  const { readable, writable } = new TransformStream();
+  const writer = writable.getWriter();
+  const enc = new TextEncoder();
+  const emit = obj => writer.write(enc.encode("data: " + JSON.stringify(obj) + "\n\n"));
+
+  const task = (async () => {
+    try {
+      for (const model of getTextModels(env)) {
+        let started = false;
+
+        try {
+          if (!env.GEMINI_API_KEY) {
+            const e = new Error("La clé GEMINI_API_KEY manque dans les secrets Cloudflare.");
+            e.status = 401;
+            throw e;
+          }
+
+          const resp = await fetch(
+            API + encodeURIComponent(model) + ":streamGenerateContent?alt=sse",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "x-goog-api-key": env.GEMINI_API_KEY
+              },
+              body: JSON.stringify({
+                systemInstruction: { parts: [{ text: system }] },
+                contents: [...history, { role: "user", parts }],
+                generationConfig: genConfig(env, body)
+              }),
+              signal: AbortSignal.timeout(60000)
+            }
+          );
+
+          if (!resp.ok) {
+            const raw = await resp.text();
+            let m = "Erreur Gemini : HTTP " + resp.status;
+            try { m = JSON.parse(raw).error?.message || m; } catch {}
+            const e = new Error(m);
+            e.status = resp.status;
+            throw e;
+          }
+
+          const reader = resp.body.getReader();
+          const dec = new TextDecoder();
+          let buf = "";
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+
+            let i;
+            while ((i = buf.indexOf("\n")) >= 0) {
+              const line = buf.slice(0, i).trim();
+              buf = buf.slice(i + 1);
+              if (!line.startsWith("data:")) continue;
+              const raw = line.slice(5).trim();
+              if (!raw) continue;
+
+              let d;
+              try { d = JSON.parse(raw); } catch { continue; }
+
+              const t = extractRaw(d);
+              if (t) {
+                started = true;
+                await emit({ t });
+              }
+            }
+          }
+
+          if (!started) throw new Error("Gemini n'a retourné aucune réponse textuelle.");
+
+          await emit({ done: true, provider: "gemini", model });
+          return;
+
+        } catch (error) {
+          if (started) {
+            await emit({ error: friendlyError(error) });
+            return;
+          }
+
+          problems.push(
+            "Gemini " + model + " : " +
+            (error.status ? "HTTP " + error.status + " " : "") +
+            shorten(error?.message, 90)
+          );
+
+          if (error.status === 401 || error.status === 403) break;
+        }
+      }
+
+      if (images.length === 0 && files.length === 0) {
+        const backup = await fallbackChat(env, history, text, system, problems);
+
+        if (backup) {
+          await emit({ t: backup.reply });
+          await emit({ done: true, provider: backup.provider });
+          return;
+        }
+      }
+
+      const e = new Error("Aucun service n'a pu répondre.\n- " + problems.join("\n- "));
+      e.diagnostic = true;
+      await emit({ error: friendlyError(e) });
+
+    } catch {
+      /* le client a fermé la connexion */
+    } finally {
+      try { await writer.close(); } catch {}
+    }
+  })();
+
+  if (ctx && ctx.waitUntil) ctx.waitUntil(task);
+
+  return new Response(readable, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Accel-Buffering": "no",
+      ...CORS
+    }
+  });
 }
 
 // ------------------------------------------------------------
@@ -578,7 +738,7 @@ function friendlyError(error) {
 // ROUTES
 // ------------------------------------------------------------
 
-async function handleApi(request, env, path) {
+async function handleApi(request, env, path, ctx) {
   let body;
 
   try {
@@ -616,6 +776,10 @@ async function handleApi(request, env, path) {
       return json(await generateImage(env, message, images, true));
     }
 
+    if (body.stream === true) {
+      return streamChat(env, body, message, images, files, ctx);
+    }
+
     return json(await chat(env, body, message, images, files));
 
   } catch (error) {
@@ -628,7 +792,7 @@ async function handleApi(request, env, path) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
@@ -662,7 +826,7 @@ export default {
         }, 405);
       }
 
-      return handleApi(request, env, path);
+      return handleApi(request, env, path, ctx);
     }
 
     if (path.startsWith("/api/")) {
@@ -676,4 +840,3 @@ export default {
     });
   }
 };
-
