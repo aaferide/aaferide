@@ -1,1 +1,525 @@
 
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1220">
+  <meta name="description" content="FERIDE AI — Votre assistant intelligent personnel.">
+  <meta name="application-name" content="FERIDE AI">
+
+  <title>FERIDE AI</title>
+
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/style.css">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="FERIDE AI">
+</head>
+
+<body>
+
+<div id="app" class="app">
+
+  <!-- BARRE SUPÉRIEURE -->
+  <header class="topbar">
+
+    <button id="menuToggle" class="icon-button"
+      aria-label="Ouvrir le menu">
+      <svg viewBox="0 0 24 24">
+        <path d="M4 6h16M4 12h16M4 18h16"/>
+      </svg>
+    </button>
+
+    <div class="brand">
+      <div class="brand-logo">F</div>
+      <div class="brand-text">
+        <strong>FERIDE AI</strong>
+        <span>Assistant intelligent</span>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <span class="online-status">
+        <span class="status-dot"></span>
+        En ligne
+      </span>
+
+      <button id="newChatButton" class="icon-button"
+        aria-label="Nouvelle discussion" title="Nouvelle discussion">
+        <svg viewBox="0 0 24 24">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+      </button>
+    </div>
+
+  </header>
+
+  <!-- STRUCTURE PRINCIPALE -->
+  <div class="layout">
+
+    <!-- MENU LATÉRAL -->
+    <aside id="sidebar" class="sidebar">
+
+      <div class="sidebar-header">
+        <div class="sidebar-logo">F</div>
+        <div>
+          <strong>FERIDE AI</strong>
+          <small>Votre espace intelligent</small>
+        </div>
+      </div>
+
+      <button id="sidebarNewChat" class="new-chat-button">
+        <span>＋</span>
+        Nouvelle discussion
+      </button>
+
+      <nav class="navigation">
+
+        <button class="nav-item active" data-panel="home">
+          <span>⌂</span>
+          <span>Accueil</span>
+        </button>
+
+        <button class="nav-item" data-panel="images">
+          <span>▧</span>
+          <span>Images</span>
+        </button>
+
+        <button class="nav-item" data-panel="library">
+          <span>▤</span>
+          <span>Bibliothèque personnelle</span>
+        </button>
+
+        <button class="nav-item" data-panel="projects">
+          <span>▣</span>
+          <span>Projets</span>
+        </button>
+
+        <button class="nav-item" data-panel="communication">
+          <span>◉</span>
+          <span>Communication</span>
+        </button>
+
+        <button class="nav-item" data-panel="explorer">
+          <span>⌕</span>
+          <span>Explorer</span>
+        </button>
+
+        <button class="nav-item" data-panel="settings">
+          <span>⚙</span>
+          <span>Paramètres</span>
+        </button>
+
+      </nav>
+
+      <div class="sidebar-bottom">
+
+        <button class="nav-item" data-panel="history">
+          <span>◷</span>
+          <span>Mes conversations</span>
+        </button>
+
+        <button class="nav-item" data-panel="account">
+          <span>♙</span>
+          <span>Mon espace</span>
+        </button>
+
+        <div class="sidebar-signature">
+          FERIDE AI
+          <small>Feride Abdou</small>
+        </div>
+
+      </div>
+
+    </aside>
+
+    <!-- FOND MOBILE -->
+    <div id="sidebarOverlay" class="sidebar-overlay"></div>
+
+    <!-- CONTENU -->
+    <main class="main-content">
+
+      <!-- ACCUEIL -->
+      <section id="home" class="page active">
+
+        <div class="welcome">
+
+          <div class="welcome-robot">
+            <span>F</span>
+            <div class="robot-status"></div>
+          </div>
+
+          <div class="welcome-label">
+            VOTRE ASSISTANT PERSONNEL
+          </div>
+
+          <h1>Bonjour, bienvenue sur FERIDE AI</h1>
+
+          <p class="welcome-description">
+            Votre assistant intelligent pour apprendre,
+            créer, travailler et développer vos projets.
+          </p>
+
+        </div>
+
+        <!-- CARTES DE FONCTIONNALITÉS -->
+        <div class="feature-grid">
+
+          <button class="feature-card" data-panel="images">
+            <span class="feature-icon">▧</span>
+            <strong>Création d'images</strong>
+            <small>Créer et modifier vos photographies.</small>
+          </button>
+
+          <button class="feature-card" data-panel="library">
+            <span class="feature-icon">▤</span>
+            <strong>Documents</strong>
+            <small>Analyser et organiser vos fichiers.</small>
+          </button>
+
+          <button class="feature-card" data-panel="projects">
+            <span class="feature-icon">▣</span>
+            <strong>Projets</strong>
+            <small>Développer vos idées et applications.</small>
+          </button>
+
+          <button class="feature-card" data-panel="communication">
+            <span class="feature-icon">◉</span>
+            <strong>Assistant vocal</strong>
+            <small>Communiquer naturellement avec FERIDE.</small>
+          </button>
+
+          <button class="feature-card" data-panel="explorer">
+            <span class="feature-icon">⌕</span>
+            <strong>Explorer</strong>
+            <small>Découvrir et apprendre de nouvelles choses.</small>
+          </button>
+
+          <button class="feature-card" data-panel="projects">
+            <span class="feature-icon">&lt;/&gt;</span>
+            <strong>FERIDE CODE</strong>
+            <small>Créer des sites, logiciels et applications.</small>
+          </button>
+
+        </div>
+
+      </section>
+
+      <!-- CONVERSATION -->
+      <section id="chatPage" class="page chat-page">
+
+        <div id="chatTitle" class="chat-title">
+          Nouvelle discussion
+        </div>
+
+        <div id="messages" class="messages"
+          aria-live="polite" aria-label="Conversation">
+
+        </div>
+
+        <div id="busy" class="busy-indicator" hidden>
+          <span class="typing-indicator">
+            <i></i><i></i><i></i>
+          </span>
+          FERIDE AI prépare une réponse...
+        </div>
+
+      </section>
+
+      <!-- IMAGES -->
+      <section id="images" class="page panel-page" hidden>
+        <div class="page-heading">
+          <span class="page-icon">▧</span>
+          <h2>Mes images</h2>
+          <p>Créez, modifiez et retrouvez vos images.</p>
+        </div>
+
+        <div class="image-actions">
+          <button id="createImageButton" class="primary-button">
+            Créer une image
+          </button>
+          <button id="editImageButton" class="secondary-button">
+            Modifier une photo
+          </button>
+        </div>
+
+        <div id="imageGrid" class="image-grid"></div>
+      </section>
+
+      <!-- BIBLIOTHÈQUE -->
+      <section id="library" class="page panel-page" hidden>
+        <div class="page-heading">
+          <span class="page-icon">▤</span>
+          <h2>Bibliothèque personnelle</h2>
+          <p>Retrouvez vos documents et fichiers.</p>
+        </div>
+
+        <button id="libraryUploadButton" class="primary-button">
+          Ajouter un document
+        </button>
+
+        <div id="fileList" class="file-list"></div>
+      </section>
+
+      <!-- PROJETS -->
+      <section id="projects" class="page panel-page" hidden>
+        <div class="page-heading">
+          <span class="page-icon">▣</span>
+          <h2>Mes projets</h2>
+          <p>Organisez vos projets et vos développements.</p>
+        </div>
+
+        <div class="project-create">
+          <input id="projectName"
+            type="text"
+            placeholder="Nom de votre projet">
+
+          <button id="addProjectButton" class="primary-button">
+            Créer un projet
+          </button>
+        </div>
+
+        <button id="ferideCodeButton" class="secondary-button">
+          Ouvrir FERIDE CODE
+        </button>
+
+        <div id="projectList" class="project-list"></div>
+      </section>
+
+      <!-- COMMUNICATION -->
+      <section id="communication" class="page panel-page" hidden>
+        <div class="page-heading">
+          <span class="page-icon">◉</span>
+          <h2>Communication</h2>
+          <p>Discutez avec FERIDE AI par la voix.</p>
+        </div>
+
+        <div class="communication-card">
+          <div class="voice-orb" id="voiceOrb">
+            <span>F</span>
+          </div>
+
+          <h3>Conversation vocale naturelle</h3>
+
+          <p id="communicationStatus">
+            Appuyez sur le bouton vocal pour commencer.
+          </p>
+
+          <button id="communicationStart"
+            class="primary-button">
+            Démarrer la conversation
+          </button>
+        </div>
+      </section>
+
+      <!-- EXPLORER -->
+      <section id="explorer" class="page panel-page" hidden>
+        <div class="page-heading">
+          <span class="page-icon">⌕</span>
+          <h2>Explorer</h2>
+          <p>Apprenez, découvrez et développez vos connaissances.</p>
+        </div>
+
+        <div class="explorer-grid">
+
+          <button class="feature-card" data-prompt="Explique-moi les bases de l'informatique.">
+            <strong>Informatique</strong>
+            <small>Apprendre les technologies.</small>
+          </button>
+
+          <button class="feature-card" data-prompt="Apprends-moi la programmation étape par étape.">
+            <strong>Programmation</strong>
+            <small>Développer des compétences.</small>
+          </button>
+
+          <button class="feature-card" data-prompt="Explique-moi les bases des réseaux informatiques.">
+            <strong>Réseaux</strong>
+            <small>Comprendre les réseaux.</small>
+          </button>
+
+          <button class="feature-card" data-prompt="Explique-moi l'intelligence artificielle.">
+            <strong>Intelligence artificielle</strong>
+            <small>Découvrir l'IA.</small>
+          </button>
+
+        </div>
+      </section>
+
+      <!-- PARAMÈTRES -->
+      <section id="settings" class="page panel-page" hidden>
+        <div class="page-heading">
+          <span class="page-icon">⚙</span>
+          <h2>Paramètres</h2>
+          <p>Gérez votre application FERIDE AI.</p>
+        </div>
+
+        <div class="settings-list">
+
+          <div class="settings-item">
+            <div>
+              <strong>Langue</strong>
+              <small>Langue de conversation par défaut.</small>
+            </div>
+            <select id="languageSetting">
+              <option value="fr">Français</option>
+              <option value="en">English</option>
+              <option value="ar">العربية</option>
+            </select>
+          </div>
+
+          <div class="settings-item">
+            <div>
+              <strong>Installation PWA</strong>
+              <small>Installer FERIDE AI sur votre appareil.</small>
+            </div>
+            <button id="installButton" class="secondary-button">
+              Installer
+            </button>
+          </div>
+
+          <div class="settings-item">
+            <div>
+              <strong>Sauvegarde</strong>
+              <small>Exporter vos données personnelles.</small>
+            </div>
+            <button id="exportButton" class="secondary-button">
+              Exporter
+            </button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- HISTORIQUE -->
+      <section id="history" class="page panel-page" hidden>
+        <div class="page-heading">
+          <h2>Mes conversations</h2>
+          <p>Retrouvez vos discussions précédentes.</p>
+        </div>
+        <div id="chatList" class="chat-list"></div>
+      </section>
+
+      <!-- MON ESPACE -->
+      <section id="account" class="page panel-page" hidden>
+        <div class="page-heading">
+          <h2>Mon espace</h2>
+          <p>Votre espace personnel FERIDE AI.</p>
+        </div>
+
+        <div class="account-card">
+          <div class="account-avatar">F</div>
+          <h3>FERIDE AI</h3>
+          <p>Feride Abdou</p>
+          <span class="account-plan">Compte personnel</span>
+        </div>
+
+        <div id="accountDetails"></div>
+      </section>
+
+    </main>
+
+  </div>
+
+  <!-- COMPOSITEUR FIXE -->
+  <footer class="composer-area">
+
+    <div id="attachmentPreview" class="attachment-preview"></div>
+
+    <div id="voiceStatus" class="voice-status" hidden>
+      <span class="voice-bars">
+        <i></i><i></i><i></i><i></i>
+      </span>
+      <span id="voiceStatusText">Je t'écoute...</span>
+    </div>
+
+    <div class="composer">
+
+      <!-- BOUTON 1 : PIÈCES JOINTES -->
+      <button id="attachButton"
+        class="composer-button attach-button"
+        type="button"
+        aria-label="Joindre une photo ou un document"
+        title="Joindre une photo ou un document">
+
+        <svg viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+
+      </button>
+
+      <!-- ZONE DE TEXTE -->
+      <textarea
+        id="txt"
+        rows="1"
+        maxlength="20000"
+        placeholder="Écris ton message à FERIDE AI..."
+        aria-label="Écrire un message">
+      </textarea>
+
+      <!-- BOUTON 2 : MICROPHONE -->
+      <button id="micButton"
+        class="composer-button mic-button"
+        type="button"
+        aria-label="Enregistrer un message vocal"
+        title="Enregistrer un message vocal">
+
+        <svg viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="2" width="6" height="12" rx="3"/>
+          <path d="M5 10v2a7 7 0 0 0 14 0v-2"/>
+          <path d="M12 19v3M8 22h8"/>
+        </svg>
+
+      </button>
+
+      <!-- BOUTON 3 : CONVERSATION VOCALE -->
+      <button id="voiceButton"
+        class="composer-button voice-button"
+        type="button"
+        aria-label="Démarrer la conversation vocale"
+        title="Conversation vocale naturelle">
+
+        <svg id="voiceIcon"
+          viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 10v4M7 6v12M11 3v18M15 7v10M19 10v4M22 11v2"/>
+        </svg>
+
+      </button>
+
+    </div>
+
+    <div class="composer-hint">
+      Entrée pour envoyer · Maj + Entrée pour une nouvelle ligne
+    </div>
+
+    <div class="disclaimer">
+      FERIDE AI peut faire des erreurs. Vérifiez les informations importantes.
+    </div>
+
+  </footer>
+
+</div>
+
+<!-- SÉLECTEUR DE FICHIERS -->
+<input
+  type="file"
+  id="fileInput"
+  accept="image/jpeg,image/png,image/webp,.pdf,.txt,.doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx"
+  multiple
+  hidden
+>
+
+<!-- APPLICATION -->
+<script src="/app.js" defer></script>
+
+</body>
+</html>
+
