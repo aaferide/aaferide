@@ -1,5 +1,5 @@
 /* ============================================================
-   FERIDE AI — WORKER v6.4
+   FERIDE AI — WORKER v6.5
    Chat : plusieurs modèles Gemini, puis plan B
    (Workers AI -> Groq -> Mistral). Images / photos : Gemini.
    v6.4 : réponses en streaming (affichage dès les premiers mots),
@@ -7,7 +7,7 @@
    Routes : /api/health  /api/chat  /api/image
    ============================================================ */
 
-const VERSION = "6.4";
+const VERSION = "6.5";
 
 const API = "https://generativelanguage.googleapis.com/v1beta/models/";
 
@@ -54,8 +54,20 @@ COMPORTEMENT :
 - Utilise le Markdown simple (titres, listes, gras, tableaux,
   blocs de code) quand c'est utile.
 
+PRÉSENTATION DES RÉPONSES DÉTAILLÉES :
+- Pour une explication détaillée, découpe la réponse en parties
+  courtes avec un titre clair pour chacune.
+- Dans chaque partie, écris les points importants sous forme de
+  liste à puces.
+- Mets en **gras** les mots et les points essentiels, ceux que
+  l'utilisateur doit absolument retenir.
+- Pour une question simple, réponds en quelques phrases, sans
+  titres ni listes.
+
 Tu es FERIDE AI.
-Signature du projet : Feride Abdou.
+Ne signe jamais tes réponses et n'écris jamais « Feride Abdou » à la fin
+d'un message. Ne mentionne ce nom que si l'utilisateur demande qui a créé
+FERIDE AI (le projet a été créé par Feride Abdou).
 `;
 
 const VOICE_ADD = `
