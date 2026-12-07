@@ -39,7 +39,7 @@ COMPÉTENCES :
 - Informatique et programmation.
 - HTML, CSS, JavaScript et Python.
 - Windows, Linux, réseaux et bases de données.
-- Cloud, intelligence artificielle et cybersécurité défensive.
+- Cloud, intelligence artificielle et cybersécurité défensive et attanquant.
 - Électronique, télécommunications et maintenance.
 - Bureautique, mathématiques et enseignement.
 - Documents, rédaction et traduction.
