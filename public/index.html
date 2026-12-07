@@ -346,6 +346,36 @@ function md(src) {
 }
 
 /* ---------- Appels réseau ---------- */
+async function apiStream(body, onChunk) {
+  const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ stream: true }, body)) };
+  if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) opts.signal = AbortSignal.timeout(120000);
+  let r;
+  try { r = await fetch(API_BASE + "/api/chat", opts); }
+  catch { throw new Error(navigator.onLine ? "Le serveur est injoignable. Réessaie dans un instant." : "Tu es hors connexion."); }
+  const ct = r.headers.get("content-type") || "";
+  if (!r.ok || ct.includes("application/json") || !r.body) {
+    let d = null; try { d = await r.json(); } catch {}
+    if (d && d.success !== false && d.reply) { onChunk(d.reply); return d.reply; }
+    throw new Error((d && d.error) || "Erreur HTTP " + r.status);
+  }
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = "", full = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith("data:")) continue;
+      let d; try { d = JSON.parse(line.slice(5)); } catch { continue; }
+      if (d.error) throw new Error(d.error);
+      if (d.t) { full += d.t; onChunk(d.t); }
+    }
+  }
+  if (!full) throw new Error("Aucune réponse reçue.");
+  return full;
+}
 async function api(path, body) {
   const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) opts.signal = AbortSignal.timeout(110000);
@@ -425,7 +455,7 @@ function typing(on) {
   const old = $("#typing"); if (old) old.remove();
   if (!on) return;
   const d = document.createElement("div"); d.id = "typing"; d.className = "m";
-  d.innerHTML = '<div class="ai typing"><i></i><i></i><i></i> Réflexion…</div>';
+  d.innerHTML = '<div class="ai typing"><i></i><i></i><i></i></div>';
   $("#thread").appendChild(d); scrollDown();
 }
 
@@ -527,9 +557,27 @@ async function send(text, opts) {
       lib.unshift(it); idb.put("library", it);
       reply = "";
     } else {
-      d = await api("/api/chat", { message: message || text, history, images, files: pdfs, voice: !!opts.voice, code: !!cur.code });
-      cur.msgs.push({ role: "assistant", content: d.reply });
-      reply = d.reply;
+      const msg = { role: "assistant", content: "" };
+      let first = true, raf = 0;
+      const upd = () => {
+        raf = 0;
+        const els = document.querySelectorAll("#thread .m .ai");
+        const el = els[els.length - 1];
+        if (el) el.innerHTML = md(msg.content);
+        scrollDown();
+      };
+      try {
+        reply = await apiStream({ message: message || text, history, images, files: pdfs, voice: !!opts.voice, code: !!cur.code }, t => {
+          msg.content += t;
+          if (opts.onText) opts.onText(t);
+          if (first) { first = false; typing(false); cur.msgs.push(msg); renderThread(); }
+          else if (!raf) raf = requestAnimationFrame(upd);
+        });
+      } catch (e) {
+        if (first) cur.msgs.push({ role: "assistant", content: "⚠️ " + (e.message || "Erreur inconnue."), error: true });
+        else msg.content += "\n\n⚠️ " + (e.message || "Erreur inconnue.");
+        reply = "";
+      }
     }
   } catch (e) {
     cur.msgs.push({ role: "assistant", content: "⚠️ " + (e.message || "Erreur inconnue."), error: true });
@@ -594,6 +642,43 @@ function speak(text, done) {
 }
 function stopSpeaking() { speakTok++; if (window.speechSynthesis) speechSynthesis.cancel(); }
 
+/* Lecture au fil de l'eau : chaque phrase est dite dès qu'elle est reçue */
+function voiceStreamer() {
+  const tok = ++speakTok;
+  let buf = "", q = [], busy = false, fin = false, onDone = null, called = false, started = false;
+  const pump = () => {
+    if (tok !== speakTok || busy) return;
+    if (!q.length) { if (fin && !called) { called = true; onDone && onDone(); } return; }
+    busy = true;
+    const u = new SpeechSynthesisUtterance(q.shift());
+    u.lang = S.lang; u.rate = S.rate; u.volume = S.volume;
+    const v = pickVoice(); if (v) u.voice = v;
+    u.onend = u.onerror = () => { busy = false; pump(); };
+    speechSynthesis.speak(u);
+  };
+  const enqueue = t => {
+    const p = plain(t); if (!p) return;
+    (p.match(/.{1,170}(\s|$)/g) || [p]).forEach(x => { if (x.trim()) q.push(x.trim()); });
+    if (!started) { started = true; vstate("speak"); }
+    pump();
+  };
+  return {
+    push(t) {
+      if (tok !== speakTok || !window.speechSynthesis) return;
+      buf += t;
+      const idx = Math.max(buf.lastIndexOf(". "), buf.lastIndexOf("? "), buf.lastIndexOf("! "), buf.lastIndexOf("\n"), buf.lastIndexOf(": "));
+      if (idx >= 0) { enqueue(buf.slice(0, idx + 1)); buf = buf.slice(idx + 1); }
+      else if (buf.length > 120) { const c = buf.lastIndexOf(", "); if (c > 30) { enqueue(buf.slice(0, c + 1)); buf = buf.slice(c + 1); } }
+    },
+    finish(cb) {
+      if (tok !== speakTok) return;
+      onDone = cb; fin = true;
+      if (buf.trim()) enqueue(buf); buf = "";
+      pump();
+    }
+  };
+}
+
 /* ---------- Conversation vocale mains libres ---------- */
 const V = { on: false, paused: false, rec: null };
 const VLAB = { listen: "Écoute…", think: "Réflexion…", speak: "Réponse vocale", pause: "En pause", stop: "Arrêt" };
@@ -617,7 +702,7 @@ function listen() {
   r.onresult = e => {
     let t = "", fin = false;
     for (const x of e.results) { t += x[0].transcript; if (x.isFinal) fin = true; }
-    $("#vtext").textContent = t; if (fin) got = t;
+    if (fin) { got = t; try { r.stop(); } catch {} }
   };
   r.onerror = e => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") { fatal = true; toast("Autorise le microphone dans les réglages du navigateur."); voiceStop(); }
@@ -632,11 +717,12 @@ function listen() {
   try { r.start(); } catch { setTimeout(listen, 500); }
 }
 async function handleVoice(text) {
-  vstate("think"); $("#vtext").textContent = text;
-  const reply = await send(text, { voice: true });
+  vstate("think");
+  if (!window.speechSynthesis) { await send(text, { voice: true }); if (V.on && !V.paused) listen(); return; }
+  const vs = voiceStreamer();
+  await send(text, { voice: true, onText: t => vs.push(t) });
   if (!V.on || V.paused) return;
-  if (reply) { vstate("speak"); speak(reply, () => { if (V.on && !V.paused) { $("#vtext").textContent = ""; listen(); } }); }
-  else listen();
+  vs.finish(() => { if (V.on && !V.paused) listen(); });
 }
 function voicePause() {
   if (!V.on) return;
