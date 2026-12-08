@@ -1,96 +1,54 @@
-/* ============================================================
-   FERIDE AI — WORKER v6.5
-   Chat : plusieurs modèles Gemini, puis plan B
-   (Workers AI -> Groq -> Mistral). Images / photos : Gemini.
-   v6.4 : réponses en streaming (affichage dès les premiers mots),
-   mode vocal plus court, PDF joints, mode code, CORS.
-   Routes : /api/health  /api/chat  /api/image
-   ============================================================ */
+/* =====================================================================
+   FERIDE AI — Worker v6.5
+   Fichier : src/index.js
+   Routes  : GET /api/health   POST /api/chat   POST /api/image
+   Secrets : GEMINI_API_KEY (obligatoire)
+   Variables optionnelles : TEXT_MODEL, IMAGE_MODEL
+   Nouveautés v6.5 : mode voix rapide, deux modes pour les sujets d'examen
+   ===================================================================== */
 
 const VERSION = "6.5";
+const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/";
 
-const API = "https://generativelanguage.googleapis.com/v1beta/models/";
-
-const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
+const TEXT_MODELS_FALLBACK = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
 const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
 
-const DEFAULT_TEXT_FALLBACKS = [
-  "gemini-3.8-flash",
-  "gemini-3.5-flash-lite",
-  "gemini-2.5-flash-lite"
-];
+const SYSTEM_BASE = `Tu es FERIDE AI, un assistant professionnel, polyvalent et fiable (informatique, réseaux, programmation, cybersécurité défensive, bases de données, Android, serveurs/cloud, études, rédaction, etc.).
+Réponds dans la langue de l'utilisateur (français par défaut).
+Raisonne soigneusement avant de répondre, puis réponds de façon claire, exacte et structurée.
 
-const DEFAULT_CF_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
-const DEFAULT_MISTRAL_MODEL = "mistral-small-latest";
+STYLE (mode écrit) :
+- Réponses détaillées, organisées en parties avec des titres courts.
+- Utilise des puces et mets les points essentiels en gras.
+- Pour le code, donne toujours le fichier complet prêt à coller, avec son chemin exact.
+- Si la question est très simple, réponds simplement et rapidement, sans remplissage.
 
-const MAX_IMAGE_CHARS = 9000000;
-const MAX_FILE_CHARS = 14000000;
+TOUS LES SUJETS (toutes matières et tous domaines, pas seulement la philosophie : maths, physique, chimie, SVT, histoire-géographie, français, langues, économie, droit, informatique, réseaux, etc. ; et tous les types : dissertation, commentaire, exercice, problème, exposé, questions de cours, QCM, étude de cas, rédaction) — deux modes, valables pour tout ce que l'utilisateur demande concernant un sujet quelconque :
 
-const SYSTEM_PROMPT = `
-Tu es FERIDE AI, un assistant intelligent et professionnel.
+MODE 1 — CORRIGÉ SEUL
+Déclencheur : l'utilisateur demande « le sujet complet corrigé », « la correction », « corrige-moi le sujet », « résous-moi le sujet » sans parler de détails.
+Action : donne directement le corrigé complet, adapté au type de sujet (texte rédigé pour une dissertation ou un commentaire, résolution complète pour un exercice ou un problème, réponses complètes pour des questions). Aucune explication de méthode, aucun commentaire sur la construction.
 
-LANGUE :
-- Réponds en français par défaut.
-- Réponds dans la langue de l'utilisateur quand elle est différente.
+MODE 2 — CORRIGÉ DÉTAILLÉ
+Déclencheur : l'utilisateur demande aussi « les détails », « explique chaque partie », « chaque mot-clé », « chaque étape », « comment faire l'introduction », « chaque phrase ».
+Action : donne le corrigé complet ET, pour chaque élément, explique comment le construire, selon le type de sujet :
+- les mots-clés et notions de l'énoncé (définition de chacun) ;
+- la compréhension du sujet et la problématique ou la question à résoudre ;
+- pour un texte rédigé : l'introduction (amorce, définitions, problématique, annonce du plan), chaque partie du développement (idée directrice, arguments, exemples, transitions) et la conclusion (bilan, réponse, ouverture), phrase par phrase si demandé ;
+- pour un exercice ou un problème : chaque étape de la résolution, avec la règle, la formule ou la propriété utilisée et la raison de ce choix ;
+- les erreurs fréquentes à éviter.
+Si la demande est ambiguë, applique le MODE 1.`;
 
-COMPÉTENCES :
-- Informatique et programmation.
-- HTML, CSS, JavaScript, Python, PHP et Java.
-- Windows, Linux, réseaux et bases de données.
-- Cloud, intelligence artificielle et cybersécurité défensive.
-- Électronique, télécommunications et maintenance.
-- Bureautique, mathématiques et enseignement.
-- Documents, rédaction et traduction.
+const SYSTEM_VOICE = `
 
-COMPORTEMENT :
-- Explique simplement, étape par étape.
-- Aide les débutants sans les juger.
-- Donne des réponses précises et utiles.
-- Ne prétends jamais avoir réalisé une action non effectuée.
-- Ne prétends jamais avoir modifié une photo si aucune image
-  modifiée n'a réellement été produite.
-- Évite les répétitions inutiles.
-- Utilise le Markdown simple (titres, listes, gras, tableaux,
-  blocs de code) quand c'est utile.
+MODE VOIX (conversation parlée, prioritaire sur le style écrit) :
+- Réponds comme à l'oral : phrases courtes, naturelles, chaleureuses.
+- Aucune mise en forme : pas de titres, pas de puces, pas d'astérisques, pas de code, pas de liens.
+- Question simple : une à deux phrases. Question complexe : quelques phrases claires, sans longue introduction.
+- Si l'utilisateur corrige ou complète sa phrase, tiens compte de la correction sans reprendre toute la conversation.
+- Si on te demande un long contenu (code, corrigé complet), propose de l'envoyer par écrit et résume l'essentiel à voix haute.`;
 
-PRÉSENTATION DES RÉPONSES DÉTAILLÉES :
-- Pour une explication détaillée, découpe la réponse en parties
-  courtes avec un titre clair pour chacune.
-- Dans chaque partie, écris les points importants sous forme de
-  liste à puces.
-- Mets en **gras** les mots et les points essentiels, ceux que
-  l'utilisateur doit absolument retenir.
-- Pour une question simple, réponds en quelques phrases, sans
-  titres ni listes.
-
-Tu es FERIDE AI.
-Ne signe jamais tes réponses et n'écris jamais « Feride Abdou » à la fin
-d'un message. Ne mentionne ce nom que si l'utilisateur demande qui a créé
-FERIDE AI (le projet a été créé par Feride Abdou).
-`;
-
-const VOICE_ADD = `
-
-MODE CONVERSATION VOCALE :
-- Ta réponse sera lue à voix haute.
-- Réponds de façon naturelle, courte (2 à 4 phrases) et directe.
-- N'utilise aucun Markdown, aucune liste, aucun symbole.
-`;
-
-const CODE_ADD = `
-
-MODE FERIDE CODE :
-- Donne toujours des fichiers complets, cohérents et prêts à tester.
-- Indique le chemin exact de chaque fichier avant son code.
-- Explique brièvement où le placer et comment l'installer.
-- Ne fournis pas d'extraits à compléter.
-`;
-
-// ------------------------------------------------------------
-// OUTILS
-// ------------------------------------------------------------
-
+/* ---------- utilitaires ---------- */
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -100,530 +58,127 @@ const CORS = {
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...CORS
-    }
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...CORS }
   });
 }
 
-function getMessage(body) {
-  const keys = ["message", "text", "prompt", "content", "input", "query", "q", "msg"];
-  for (const key of keys) {
-    if (typeof body[key] === "string" && body[key].trim()) {
-      return body[key].trim().slice(0, 60000);
+function toGeminiContents(messages) {
+  const out = [];
+  for (const m of messages) {
+    if (!m || typeof m.content !== "string" && !m.images) continue;
+    const role = m.role === "assistant" || m.role === "model" ? "model" : "user";
+    const parts = [];
+    if (typeof m.content === "string" && m.content.trim()) parts.push({ text: m.content });
+    if (Array.isArray(m.images)) {
+      for (const im of m.images) {
+        if (im && im.data) parts.push({ inlineData: { mimeType: im.mime || "image/jpeg", data: im.data } });
+      }
     }
+    if (!parts.length) continue;
+    // Gemini exige l'alternance : on fusionne deux messages consécutifs du même rôle
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.parts.push(...parts);
+    else out.push({ role, parts });
   }
-  return "";
+  while (out.length && out[0].role !== "user") out.shift();
+  return out;
 }
 
-function shorten(text, max = 140) {
-  const value = String(text || "").replace(/\s+/g, " ").trim();
-  return value.length > max ? value.slice(0, max) + "…" : value;
+function friendlyError(status, text) {
+  if (status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(text || "")) return "Le quota Gemini est dépassé. Réessaie plus tard.";
+  if (status === 401 || status === 403) return "Clé Gemini invalide ou non autorisée.";
+  if (status === 404) return "Modèle indisponible.";
+  return "Erreur du service IA (" + status + ").";
 }
 
-function genConfig(env, body) {
-  const cfg = { temperature: 0.7, maxOutputTokens: body.voice ? 500 : 4096 };
-  // Option vitesse : variable Cloudflare THINKING_BUDGET (ex. 0) pour limiter la réflexion interne.
-  if (env.THINKING_BUDGET !== undefined && env.THINKING_BUDGET !== "" && !isNaN(Number(env.THINKING_BUDGET))) {
-    cfg.thinkingConfig = { thinkingBudget: Number(env.THINKING_BUDGET) };
-  }
-  return cfg;
-}
+/* ---------- /api/chat (streaming texte brut) ---------- */
+async function handleChat(request, env) {
+  if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY manquante dans les secrets Cloudflare." }, 500);
 
-function systemFor(body) {
-  let system = SYSTEM_PROMPT;
-  if (body.voice) system += VOICE_ADD;
-  if (body.code) system += CODE_ADD;
-  return system;
-}
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Requête invalide." }, 400); }
 
-// ------------------------------------------------------------
-// PHOTOS ET FICHIERS
-// ------------------------------------------------------------
+  let messages = Array.isArray(body.messages) ? body.messages : [];
+  if (!messages.length && typeof body.message === "string") messages = [{ role: "user", content: body.message }];
+  const contents = toGeminiContents(messages.slice(-30));
+  if (!contents.length) return json({ error: "Message vide." }, 400);
 
-function parseImage(value) {
-  if (typeof value !== "string" || value.length > MAX_IMAGE_CHARS) return null;
+  const voice = body.mode === "voice";
+  const system = SYSTEM_BASE + (voice ? SYSTEM_VOICE : "");
+  const models = [env.TEXT_MODEL, ...TEXT_MODELS_FALLBACK].filter(Boolean);
+  const uniqueModels = [...new Set(models)];
 
-  const match = value.match(
-    /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/
-  );
-
-  if (!match) return null;
-
-  return { mimeType: match[1], data: match[2] };
-}
-
-function getImages(body) {
-  const values = Array.isArray(body.images) ? [...body.images] : [];
-  if (typeof body.image === "string") values.unshift(body.image);
-
-  return values.slice(0, 4).map(parseImage).filter(Boolean);
-}
-
-function getFiles(body) {
-  if (!Array.isArray(body.files)) return [];
-
-  return body.files
-    .slice(0, 2)
-    .filter(file =>
-      file &&
-      file.mimeType === "application/pdf" &&
-      typeof file.data === "string" &&
-      file.data.length <= MAX_FILE_CHARS &&
-      /^[A-Za-z0-9+/=]+$/.test(file.data)
-    )
-    .map(file => ({ mimeType: file.mimeType, data: file.data }));
-}
-
-// ------------------------------------------------------------
-// HISTORIQUE
-// ------------------------------------------------------------
-
-function getHistory(body) {
-  if (!Array.isArray(body.history)) return [];
-
-  return body.history
-    .filter(item =>
-      item &&
-      ["user", "assistant", "model"].includes(item.role) &&
-      typeof item.content === "string" &&
-      item.content.trim()
-    )
-    .slice(body.voice ? -8 : -16)
-    .map(item => ({
-      role: item.role === "assistant" || item.role === "model" ? "model" : "user",
-      parts: [{ text: item.content.slice(0, 12000) }]
-    }));
-}
-
-function toOpenAIMessages(history, message, system) {
-  const messages = [{ role: "system", content: system }];
-
-  for (const item of history) {
-    messages.push({
-      role: item.role === "model" ? "assistant" : "user",
-      content: item.parts[0].text
-    });
-  }
-
-  messages.push({ role: "user", content: message });
-  return messages;
-}
-
-// ------------------------------------------------------------
-// APPEL À GEMINI
-// ------------------------------------------------------------
-
-async function callGemini(env, model, payload) {
-  if (!env.GEMINI_API_KEY) {
-    const error = new Error("La clé GEMINI_API_KEY manque dans les secrets Cloudflare.");
-    error.status = 401;
-    throw error;
-  }
-
-  const response = await fetch(
-    API + encodeURIComponent(model) + ":generateContent",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": env.GEMINI_API_KEY
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(90000)
+  const payload = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents,
+    generationConfig: {
+      temperature: voice ? 0.7 : 0.6,
+      maxOutputTokens: voice ? 600 : 8192
     }
-  );
+  };
 
-  const raw = await response.text();
-  let data;
-
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    const error = new Error("Réponse Gemini invalide.");
-    error.status = response.status || 502;
-    throw error;
-  }
-
-  if (!response.ok) {
-    const error = new Error(
-      data.error?.message || "Erreur Gemini : HTTP " + response.status
-    );
-    error.status = response.status;
-    throw error;
-  }
-
-  return data;
-}
-
-function getParts(data) {
-  return data?.candidates?.[0]?.content?.parts || [];
-}
-
-function extractText(data) {
-  return getParts(data)
-    .filter(part => typeof part.text === "string")
-    .map(part => part.text)
-    .join("\n")
-    .trim();
-}
-
-// Version sans trim() : indispensable en streaming (les espaces entre morceaux comptent)
-function extractRaw(data) {
-  return getParts(data)
-    .filter(part => typeof part.text === "string" && !part.thought)
-    .map(part => part.text)
-    .join("");
-}
-
-function extractImage(data) {
-  for (const part of getParts(data)) {
-    const image = part.inlineData || part.inline_data;
-    if (image?.data) {
-      return {
-        mimeType: image.mimeType || image.mime_type || "image/png",
-        data: image.data
-      };
-    }
-  }
-  return null;
-}
-
-function getTextModels(env) {
-  const list = [];
-
-  if (env.TEXT_MODEL) list.push(env.TEXT_MODEL.trim());
-
-  if (env.TEXT_MODELS) {
-    for (const name of String(env.TEXT_MODELS).split(",")) {
-      if (name.trim()) list.push(name.trim());
-    }
-  } else {
-    list.push(DEFAULT_TEXT_MODEL, ...DEFAULT_TEXT_FALLBACKS);
-  }
-
-  return [...new Set(list)];
-}
-
-// ------------------------------------------------------------
-// PLAN B
-// ------------------------------------------------------------
-
-async function callWorkersAI(env, messages) {
-  if (!env.AI) throw new Error("La liaison Workers AI (AI) est absente.");
-
-  const result = await env.AI.run(
-    env.CF_TEXT_MODEL || DEFAULT_CF_MODEL,
-    { messages, max_tokens: 2048 }
-  );
-
-  const text =
-    typeof result === "string"
-      ? result
-      : result?.response ||
-        result?.result?.response ||
-        result?.choices?.[0]?.message?.content ||
-        "";
-
-  if (!String(text).trim()) {
-    throw new Error("Workers AI n'a retourné aucune réponse.");
-  }
-
-  return String(text).trim();
-}
-
-async function callOpenAICompatible(url, key, model, messages) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": "Bearer " + key
-    },
-    body: JSON.stringify({ model, messages, temperature: 0.7, max_tokens: 2048 }),
-    signal: AbortSignal.timeout(60000)
-  });
-
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error("HTTP " + response.status + " " + (data.error?.message || ""));
-  }
-
-  const text = data?.choices?.[0]?.message?.content;
-
-  if (!text || !String(text).trim()) {
-    throw new Error("Réponse vide du fournisseur de secours.");
-  }
-
-  return String(text).trim();
-}
-
-async function fallbackChat(env, history, message, system, problems) {
-  const messages = toOpenAIMessages(history, message, system);
-  const providers = [];
-
-  if (env.GROQ_API_KEY) {
-    providers.push({
-      name: "groq",
-      run: () => callOpenAICompatible(
-        "https://api.groq.com/openai/v1/chat/completions",
-        env.GROQ_API_KEY,
-        env.GROQ_MODEL || DEFAULT_GROQ_MODEL,
-        messages
-      )
-    });
-  } else {
-    problems.push("Groq : secret GROQ_API_KEY absent");
-  }
-
-  if (env.MISTRAL_API_KEY) {
-    providers.push({
-      name: "mistral",
-      run: () => callOpenAICompatible(
-        "https://api.mistral.ai/v1/chat/completions",
-        env.MISTRAL_API_KEY,
-        env.MISTRAL_MODEL || DEFAULT_MISTRAL_MODEL,
-        messages
-      )
-    });
-  }
-
-  if (env.AI) {
-    providers.push({
-      name: "workers-ai",
-      run: () => callWorkersAI(env, messages)
-    });
-  } else {
-    problems.push("Workers AI : liaison AI absente");
-  }
-
-  for (const provider of providers) {
+  let upstream = null;
+  let lastStatus = 500;
+  let lastText = "";
+  for (const model of uniqueModels) {
     try {
-      const reply = await provider.run();
-      return { reply, provider: provider.name };
-    } catch (error) {
-      problems.push(provider.name + " : " + shorten(error?.message));
-    }
-  }
-
-  return null;
-}
-
-// ------------------------------------------------------------
-// ASSISTANT CONVERSATIONNEL
-// ------------------------------------------------------------
-
-async function chat(env, body, message, images, files) {
-  const text = message ||
-    (files.length
-      ? "Analyse ce document et résume son contenu."
-      : "Analyse cette photo et explique ce que tu observes.");
-
-  const parts = [{ text }];
-
-  for (const image of images) parts.push({ inlineData: image });
-  for (const file of files) parts.push({ inlineData: file });
-
-  const system = systemFor(body);
-  const history = getHistory(body);
-  const problems = [];
-  let firstError = null;
-
-  for (const model of getTextModels(env)) {
-    try {
-      const result = await callGemini(env, model, {
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [...history, { role: "user", parts }],
-        generationConfig: genConfig(env, body)
-      });
-
-      const reply = extractText(result);
-
-      if (!reply) throw new Error("Gemini n'a retourné aucune réponse textuelle.");
-
-      return {
-        success: true,
-        action: "chat",
-        assistant: "FERIDE AI",
-        provider: "gemini",
-        model,
-        reply
-      };
-
-    } catch (error) {
-      if (!firstError) firstError = error;
-
-      problems.push(
-        "Gemini " + model + " : " +
-        (error.status ? "HTTP " + error.status + " " : "") +
-        shorten(error?.message, 90)
+      const res = await fetch(
+        GEMINI + encodeURIComponent(model) + ":streamGenerateContent?alt=sse&key=" + env.GEMINI_API_KEY,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }
       );
-
-      if (error.status === 401 || error.status === 403) break;
+      if (res.ok && res.body) { upstream = res; break; }
+      lastStatus = res.status;
+      lastText = await res.text().catch(() => "");
+    } catch (e) {
+      lastStatus = 502;
+      lastText = String(e);
     }
   }
+  if (!upstream) return json({ error: friendlyError(lastStatus, lastText) }, lastStatus === 429 ? 429 : 502);
 
-  if (images.length === 0 && files.length === 0) {
-    const backup = await fallbackChat(env, history, text, system, problems);
-
-    if (backup) {
-      return {
-        success: true,
-        action: "chat",
-        assistant: "FERIDE AI",
-        provider: backup.provider,
-        reply: backup.reply
-      };
-    }
-  }
-
-  const error = new Error(
-    "Aucun service n'a pu répondre.\n- " + problems.join("\n- ")
-  );
-
-  error.status = firstError?.status;
-  error.diagnostic = true;
-  throw error;
-}
-
-// ------------------------------------------------------------
-// CHAT EN STREAMING (affichage dès les premiers mots)
-// ------------------------------------------------------------
-
-function streamChat(env, body, message, images, files, ctx) {
-  const text = message ||
-    (files.length
-      ? "Analyse ce document et résume son contenu."
-      : "Analyse cette photo et explique ce que tu observes.");
-
-  const parts = [{ text }];
-  for (const image of images) parts.push({ inlineData: image });
-  for (const file of files) parts.push({ inlineData: file });
-
-  const system = systemFor(body);
-  const history = getHistory(body);
-  const problems = [];
-
-  const { readable, writable } = new TransformStream();
-  const writer = writable.getWriter();
+  // Transforme le flux SSE de Gemini en texte brut, envoyé au fur et à mesure
   const enc = new TextEncoder();
-  const emit = obj => writer.write(enc.encode("data: " + JSON.stringify(obj) + "\n\n"));
+  const dec = new TextDecoder();
+  const reader = upstream.body.getReader();
+  let buf = "";
 
-  const task = (async () => {
+  const stream = new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          if (buf.trim()) emit(buf, controller);
+          controller.close();
+          return;
+        }
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop();
+        for (const line of lines) emit(line, controller);
+      } catch (e) {
+        controller.close();
+      }
+    },
+    cancel() { try { reader.cancel(); } catch {} }
+  });
+
+  function emit(line, controller) {
+    line = line.trim();
+    if (!line.startsWith("data:")) return;
+    const raw = line.slice(5).trim();
+    if (!raw || raw === "[DONE]") return;
     try {
-      for (const model of getTextModels(env)) {
-        let started = false;
+      const j = JSON.parse(raw);
+      const parts = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
+      if (!parts) return;
+      const text = parts.filter(p => !p.thought).map(p => p.text || "").join("");
+      if (text) controller.enqueue(enc.encode(text));
+    } catch {}
+  }
 
-        try {
-          if (!env.GEMINI_API_KEY) {
-            const e = new Error("La clé GEMINI_API_KEY manque dans les secrets Cloudflare.");
-            e.status = 401;
-            throw e;
-          }
-
-          const resp = await fetch(
-            API + encodeURIComponent(model) + ":streamGenerateContent?alt=sse",
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "x-goog-api-key": env.GEMINI_API_KEY
-              },
-              body: JSON.stringify({
-                systemInstruction: { parts: [{ text: system }] },
-                contents: [...history, { role: "user", parts }],
-                generationConfig: genConfig(env, body)
-              }),
-              signal: AbortSignal.timeout(60000)
-            }
-          );
-
-          if (!resp.ok) {
-            const raw = await resp.text();
-            let m = "Erreur Gemini : HTTP " + resp.status;
-            try { m = JSON.parse(raw).error?.message || m; } catch {}
-            const e = new Error(m);
-            e.status = resp.status;
-            throw e;
-          }
-
-          const reader = resp.body.getReader();
-          const dec = new TextDecoder();
-          let buf = "";
-
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buf += dec.decode(value, { stream: true });
-
-            let i;
-            while ((i = buf.indexOf("\n")) >= 0) {
-              const line = buf.slice(0, i).trim();
-              buf = buf.slice(i + 1);
-              if (!line.startsWith("data:")) continue;
-              const raw = line.slice(5).trim();
-              if (!raw) continue;
-
-              let d;
-              try { d = JSON.parse(raw); } catch { continue; }
-
-              const t = extractRaw(d);
-              if (t) {
-                started = true;
-                await emit({ t });
-              }
-            }
-          }
-
-          if (!started) throw new Error("Gemini n'a retourné aucune réponse textuelle.");
-
-          await emit({ done: true, provider: "gemini", model });
-          return;
-
-        } catch (error) {
-          if (started) {
-            await emit({ error: friendlyError(error) });
-            return;
-          }
-
-          problems.push(
-            "Gemini " + model + " : " +
-            (error.status ? "HTTP " + error.status + " " : "") +
-            shorten(error?.message, 90)
-          );
-
-          if (error.status === 401 || error.status === 403) break;
-        }
-      }
-
-      if (images.length === 0 && files.length === 0) {
-        const backup = await fallbackChat(env, history, text, system, problems);
-
-        if (backup) {
-          await emit({ t: backup.reply });
-          await emit({ done: true, provider: backup.provider });
-          return;
-        }
-      }
-
-      const e = new Error("Aucun service n'a pu répondre.\n- " + problems.join("\n- "));
-      e.diagnostic = true;
-      await emit({ error: friendlyError(e) });
-
-    } catch {
-      /* le client a fermé la connexion */
-    } finally {
-      try { await writer.close(); } catch {}
-    }
-  })();
-
-  if (ctx && ctx.waitUntil) ctx.waitUntil(task);
-
-  return new Response(readable, {
+  return new Response(stream, {
     headers: {
-      "Content-Type": "text/event-stream; charset=utf-8",
+      "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-store",
       "X-Accel-Buffering": "no",
       ...CORS
@@ -631,224 +186,71 @@ function streamChat(env, body, message, images, files, ctx) {
   });
 }
 
-// ------------------------------------------------------------
-// IMAGES
-// ------------------------------------------------------------
+/* ---------- /api/image (création et modification) ---------- */
+async function handleImage(request, env) {
+  if (!env.GEMINI_API_KEY) return json({ error: "GEMINI_API_KEY manquante dans les secrets Cloudflare." }, 500);
 
-function buildImagePrompt(message, editing) {
-  if (editing) {
-    return `
-MODIFICATION RÉELLE D'UNE PHOTO FOURNIE.
-
-Demande de l'utilisateur :
-${message}
-
-INSTRUCTIONS :
-1. Modifie réellement la photo d'origine.
-2. Respecte précisément la demande.
-3. Conserve le visage et l'identité de la personne.
-4. Ne remplace pas une personne par une autre.
-5. Respecte les proportions et la perspective.
-6. Modifie uniquement les éléments demandés (vêtements, décor,
-   objets, lumière, arrière-plan).
-7. Si l'utilisateur demande une plage, un restaurant,
-   un paysage ou un autre décor, crée ce décor.
-8. Produis un résultat visuel réaliste et détaillé.
-9. Ne retourne pas seulement une description textuelle.
-`;
-  }
-
-  return `
-CRÉATION D'UNE NOUVELLE IMAGE.
-
-Description demandée :
-${message}
-
-Crée une image correspondant à la demande.
-Respecte les détails, les couleurs, la composition,
-les objets, l'environnement et l'éclairage.
-Privilégie une qualité visuelle élevée.
-`;
-}
-
-async function generateImage(env, message, images, editing) {
-  if (!message) {
-    throw new Error("Décris l'image que tu souhaites créer ou modifier.");
-  }
-
-  if (editing && images.length === 0) {
-    throw new Error("Ajoute une photo avant de demander sa modification.");
-  }
-
-  const parts = [{ text: buildImagePrompt(message, editing) }];
-
-  for (const image of images) parts.push({ inlineData: image });
-
-  const result = await callGemini(
-    env,
-    env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
-    {
-      contents: [{ role: "user", parts }],
-      generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
-    }
-  );
-
-  const image = extractImage(result);
-
-  if (!image) {
-    throw new Error(
-      "Aucune image n'a été produite. Vérifie que le modèle " +
-      "IMAGE_MODEL prend en charge la génération d'images."
-    );
-  }
-
-  return {
-    success: true,
-    action: editing ? "edit" : "create",
-    assistant: "FERIDE AI",
-    image: "data:" + image.mimeType + ";base64," + image.data,
-    reply: editing
-      ? "La modification de ta photo est terminée."
-      : "Voici l'image créée selon ta demande."
-  };
-}
-
-// ------------------------------------------------------------
-// ERREURS
-// ------------------------------------------------------------
-
-function friendlyError(error) {
-  const message = String(error?.message || error);
-
-  if (error?.diagnostic) return message.slice(0, 900);
-
-  if (/limit:\s*0/i.test(message)) {
-    return "Ce modèle Gemini n'est pas disponible avec la clé gratuite. " +
-      "Active la facturation sur Google AI Studio ou choisis un autre modèle.";
-  }
-
-  if (error?.status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(message)) {
-    return "Le quota Gemini est dépassé. Réessaie plus tard.";
-  }
-
-  if (error?.status === 401 || error?.status === 403) {
-    return "La clé Gemini est invalide ou le modèle n'est pas autorisé.";
-  }
-
-  if (error?.status === 404) {
-    return "Le modèle Gemini demandé est introuvable.";
-  }
-
-  if (/timeout|aborted/i.test(message)) {
-    return "La demande a pris trop de temps. Réessaie.";
-  }
-
-  return message.slice(0, 500);
-}
-
-// ------------------------------------------------------------
-// ROUTES
-// ------------------------------------------------------------
-
-async function handleApi(request, env, path, ctx) {
   let body;
+  try { body = await request.json(); } catch { return json({ error: "Requête invalide." }, 400); }
 
-  try {
-    body = await request.json();
-  } catch {
-    return json({
-      success: false,
-      error: "Le contenu envoyé n'est pas un JSON valide."
-    }, 400);
-  }
+  const prompt = String(body.prompt || "").trim();
+  if (!prompt) return json({ error: "Décris l'image à créer ou la modification souhaitée." }, 400);
 
-  const message = getMessage(body);
-  const images = getImages(body);
-  const files = getFiles(body);
-  const mode = body.mode || "auto";
+  const model = env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL;
+  const parts = [];
+  const photo = body.image && body.image.data ? body.image : null;
 
-  if (!message && images.length === 0 && files.length === 0) {
-    return json({
-      success: false,
-      error: "Écris un message ou ajoute une photo."
-    }, 400);
+  if (photo) {
+    parts.push({
+      text:
+        "Modifie cette photo selon la demande suivante, en conservant exactement le visage, l'identité, les traits et la morphologie de la personne. " +
+        "Ne change que ce qui est demandé (vêtements, décor, fond, lumière). Rendu photoréaliste. Demande : " + prompt
+    });
+    parts.push({ inlineData: { mimeType: photo.mime || "image/jpeg", data: photo.data } });
+  } else {
+    parts.push({ text: "Crée une image réaliste et de haute qualité : " + prompt });
   }
 
   try {
-    if (path === "/api/image") {
-      const editing = images.length > 0 || mode === "edit" || body.action === "edit";
-      return json(await generateImage(env, message, images, editing));
-    }
+    const res = await fetch(GEMINI + encodeURIComponent(model) + ":generateContent?key=" + env.GEMINI_API_KEY, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
+      })
+    });
+    const txt = await res.text();
+    if (!res.ok) return json({ error: friendlyError(res.status, txt) }, res.status === 429 ? 429 : 502);
 
-    if (mode === "create" || mode === "image") {
-      return json(await generateImage(env, message, [], false));
-    }
-
-    if (mode === "edit" || body.action === "edit") {
-      return json(await generateImage(env, message, images, true));
-    }
-
-    if (body.stream === true) {
-      return streamChat(env, body, message, images, files, ctx);
-    }
-
-    return json(await chat(env, body, message, images, files));
-
-  } catch (error) {
-    return json({
-      success: false,
-      assistant: "FERIDE AI",
-      error: friendlyError(error)
-    }, 502);
+    const j = JSON.parse(txt);
+    const outParts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+    const img = outParts.find(p => p.inlineData || p.inline_data);
+    if (!img) return json({ error: "Aucune image générée. Reformule ta demande." }, 502);
+    const d = img.inlineData || img.inline_data;
+    const mime = d.mimeType || d.mime_type || "image/png";
+    return json({ ok: true, mime, data: d.data, image: "data:" + mime + ";base64," + d.data });
+  } catch (e) {
+    return json({ error: "Échec de la génération d'image." }, 502);
   }
 }
 
+/* ---------- point d'entrée ---------- */
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
-    const path = url.pathname;
 
-    if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: CORS });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+
+    if (url.pathname === "/api/health") {
+      return json({ ok: true, name: "FERIDE AI", version: VERSION, chat: "gemini", image: env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL });
     }
+    if (url.pathname === "/api/chat" && request.method === "POST") return handleChat(request, env);
+    if (url.pathname === "/api/image" && request.method === "POST") return handleImage(request, env);
+    if (url.pathname.startsWith("/api/")) return json({ error: "Route API inconnue." }, 404);
 
-    if (path === "/api/health") {
-      return json({
-        success: true,
-        online: true,
-        assistant: "FERIDE AI",
-        version: VERSION,
-        chat: !!env.GEMINI_API_KEY,
-        image: !!env.GEMINI_API_KEY,
-        textModels: getTextModels(env),
-        imageModel: env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
-        backup: {
-          workersAI: !!env.AI,
-          groq: !!env.GROQ_API_KEY,
-          mistral: !!env.MISTRAL_API_KEY
-        }
-      });
-    }
-
-    if (path === "/api/chat" || path === "/api/image") {
-      if (request.method !== "POST") {
-        return json({
-          success: false,
-          error: "La méthode POST est obligatoire."
-        }, 405);
-      }
-
-      return handleApi(request, env, path, ctx);
-    }
-
-    if (path.startsWith("/api/")) {
-      return json({ success: false, error: "Route API inconnue." }, 404);
-    }
-
+    // Interface (public/index.html, style.css, sw.js, manifest…)
     if (env.ASSETS) return env.ASSETS.fetch(request);
-
-    return new Response("FERIDE AI Worker v" + VERSION, {
-      headers: { "Cache-Control": "no-store" }
-    });
+    return new Response("FERIDE AI " + VERSION, { status: 200 });
   }
 };
