@@ -215,9 +215,9 @@ input[type=range]{width:100%}
 <script>
 "use strict";
 /* ============================================================
-   FERIDE AI — interface v7.0
+   FERIDE AI — interface v7.2 (voix ultra-rapide)
    ============================================================ */
-const VERSION_UI = "7.0";
+const VERSION_UI = "7.2";
 const API_BASE = /github\.io$/.test(location.hostname)
   ? "https://aaferide.aaferide-abdou-bb.workers.dev" : "";
 
@@ -345,7 +345,7 @@ function md(src) {
 /* ---------- Appels réseau ---------- */
 let chatCtrl = null, userAbort = false;
 function abortChat() { if (chatCtrl) { userAbort = true; try { chatCtrl.abort(); } catch {} } }
-async function apiStream(body, onChunk) {
+async function apiStream(body, onChunk, onUser) {
   userAbort = false; chatCtrl = new AbortController();
   const killer = setTimeout(() => { try { chatCtrl.abort(); } catch {} }, 120000);
   const opts = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ stream: true }, body)) };
@@ -360,7 +360,7 @@ async function apiStream(body, onChunk) {
     throw new Error((d && d.error) || "Erreur HTTP " + r.status);
   }
   const reader = r.body.getReader(), dec = new TextDecoder();
-  let buf = "", full = "";
+  let buf = "", full = "", rejected = false;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -371,10 +371,16 @@ async function apiStream(body, onChunk) {
       if (!line.startsWith("data:")) continue;
       let d; try { d = JSON.parse(line.slice(5)); } catch { continue; }
       if (d.error) throw new Error(d.error);
+      if (d.u !== undefined) {            // transcription de ta voix, envoyée avant la réponse
+        if (onUser && onUser(d.u) === false) { rejected = true; try { reader.cancel(); } catch {} break; }
+        continue;
+      }
       if (d.t) { full += d.t; onChunk(d.t); }
     }
+    if (rejected) break;
   }
   clearTimeout(killer);
+  if (rejected) return "";
   if (!full) throw new Error("Aucune réponse reçue.");
   return full;
 }
@@ -528,7 +534,7 @@ async function send(text, opts) {
   text = (text || "").trim();
   if (busy) return "";
   const atts = pending.splice(0); renderChips();
-  if (!text && !atts.length) return "";
+  if (!text && !atts.length && !opts.audio) return "";
   if (!cur) newConv();
   busy = true; $("#inp").value = ""; autosize();
 
@@ -538,12 +544,15 @@ async function send(text, opts) {
   let message = text;
   texts.forEach(t => { message += "\n\n[Fichier : " + t.name + "]\n" + t.text; });
 
-  const history = cur.msgs.filter(m => !m.error && m.content).slice(-16).map(m => ({ role: m.role, content: m.content }));
-  cur.msgs.push({ role: "user", content: text, images, files: atts.filter(a => a.kind !== "image").map(a => a.name) });
-  if (cur.msgs.length === 1) cur.title = (text || atts[0].name).slice(0, 42);
+  // En mode vocal, on n'envoie que les derniers échanges : requête plus légère, réponse plus rapide
+  const history = cur.msgs.filter(m => !m.error && m.content).slice(opts.voice ? -8 : -16).map(m => ({ role: m.role, content: m.content }));
+  if (!opts.audio) {
+    cur.msgs.push({ role: "user", content: text, images, files: atts.filter(a => a.kind !== "image").map(a => a.name) });
+    if (cur.msgs.length === 1) cur.title = (text || atts[0].name).slice(0, 42);
+  }
   atts.forEach(a => lib.unshift({ id: uid(), type: a.kind === "image" ? "image-in" : "doc", name: a.name, date: Date.now(), conv: cur.id, data: a.kind === "image" ? a.dataUrl : undefined }));
   atts.forEach(() => {}); lib.slice(0, atts.length).forEach(it => idb.put("library", it));
-  renderThread(); typing(true);
+  if (!opts.audio) { renderThread(); typing(true); }
 
   let route = "chat";
   if (images.length) route = (EDIT_RE.test(text) && !NOEDIT_RE.test(text)) ? "image" : "chat";
@@ -568,15 +577,26 @@ async function send(text, opts) {
         if (el) el.innerHTML = md(msg.content);
         scrollDown();
       };
+      let userPushed = false;
       try {
-        reply = await apiStream({ message: message || text, history, images, files: pdfs, voice: !!opts.voice, code: !!cur.code }, t => {
+        reply = await apiStream({ message: message || text, history, images, files: pdfs, voice: !!opts.voice, code: !!cur.code,
+          audio: opts.audio ? opts.audio.audio : undefined, audioMime: opts.audio ? opts.audio.mimeType : undefined }, t => {
           msg.content += t;
           if (opts.onText) opts.onText(t);
           if (first) { first = false; typing(false); cur.msgs.push(msg); renderThread(); }
           else if (!raf) raf = requestAnimationFrame(upd);
-        });
+        }, opts.audio ? tr => {
+          // Message vocal : la transcription arrive avant la réponse. On décide ici si on répond.
+          if (opts.onUser && opts.onUser(tr) === false) return false;
+          const tt = (tr || "").trim() || "(message vocal)";
+          cur.msgs.push({ role: "user", content: tt, images: [], files: [] });
+          if (cur.msgs.length === 1) cur.title = tt.slice(0, 42);
+          userPushed = true; renderThread(); typing(true);
+          return true;
+        } : null);
       } catch (e) {
         if (userAbort) { reply = msg.content; }   // interruption voulue par l'utilisateur : on garde ce qui a été dit
+        else if (first && opts.audio) { if (userPushed) cur.msgs.pop(); opts.failed = true; reply = ""; }   // la voix repasse par l'ancien chemin
         else if (first) { cur.msgs.push({ role: "assistant", content: "⚠️ " + (e.message || "Erreur inconnue."), error: true }); reply = ""; }
         else { msg.content += "\n\n⚠️ " + (e.message || "Erreur inconnue."); reply = ""; }
       }
@@ -612,15 +632,20 @@ function toggleMic() {
 }
 
 /* ---------- Synthèse vocale ---------- */
-let speakTok = 0;
+let speakTok = 0, voiceCache = null;
 function plain(t) {
   return String(t).replace(/```[\s\S]*?```/g, " (code) ").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/[*_#`>|~]/g, "").replace(/\s+/g, " ").trim();
 }
 function pickVoice() {
   const vs = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
-  if (S.voice) { const v = vs.find(x => x.voiceURI === S.voice); if (v) return v; }
-  return vs.find(v => v.lang === S.lang) || vs.find(v => v.lang && v.lang.startsWith(S.lang.slice(0, 2))) || null;
+  const key = S.voice + "|" + S.lang + "|" + vs.length;
+  if (voiceCache && voiceCache.key === key) return voiceCache.v;
+  let v = null;
+  if (S.voice) v = vs.find(x => x.voiceURI === S.voice) || null;
+  if (!v) v = vs.find(x => x.lang === S.lang) || vs.find(x => x.lang && x.lang.startsWith(S.lang.slice(0, 2))) || null;
+  voiceCache = { key, v };
+  return v;
 }
 function speak(text, done) {
   const syn = window.speechSynthesis;
@@ -644,69 +669,108 @@ function speak(text, done) {
 }
 function stopSpeaking() { speakTok++; if (window.speechSynthesis) speechSynthesis.cancel(); }
 
-/* Lecture au fil de l'eau : chaque phrase est dite dès qu'elle est reçue */
+/* Lecture au fil de l'eau : la première phrase est dite dès qu'elle est reçue,
+   et toutes les phrases suivantes sont mises en file d'attente directement dans la synthèse vocale
+   (pas de pause entre les phrases). */
 function voiceStreamer() {
   const tok = ++speakTok;
-  let buf = "", q = [], busy = false, fin = false, onDone = null, called = false, started = false;
-  const pump = () => {
-    if (tok !== speakTok || busy) return;
-    if (!q.length) { if (fin && !called) { called = true; onDone && onDone(); } return; }
-    busy = true;
-    const u = new SpeechSynthesisUtterance(q.shift());
-    u.lang = S.lang; u.rate = S.rate; u.volume = S.volume;
-    const v = pickVoice(); if (v) u.voice = v;
-    u.onend = u.onerror = () => { busy = false; pump(); };
-    speechSynthesis.speak(u);
+  let buf = "", pend = 0, fin = false, onDone = null, called = false, started = false, firstOut = false;
+  const check = () => {
+    if (tok !== speakTok) return;
+    if (fin && pend === 0 && !called) { called = true; onDone && onDone(); }
   };
-  const enqueue = t => {
+  const say = t => {
     const p = plain(t); if (!p) return;
     V.spoken += " " + p;
-    (p.match(/.{1,170}(\s|$)/g) || [p]).forEach(x => { if (x.trim()) q.push(x.trim()); });
+    const v = pickVoice();
+    (p.match(/.{1,170}(\s|$)/g) || [p]).forEach(x => {
+      x = x.trim(); if (!x) return;
+      const u = new SpeechSynthesisUtterance(x);
+      u.lang = S.lang; u.rate = S.rate; u.volume = S.volume;
+      if (v) u.voice = v;
+      pend++;
+      u.onend = u.onerror = () => { pend = Math.max(0, pend - 1); check(); };
+      speechSynthesis.speak(u);
+    });
+    firstOut = true;
     if (!started) { started = true; setPhase("speak"); }
-    pump();
   };
   return {
     push(t) {
       if (tok !== speakTok || !window.speechSynthesis) return;
       buf += t;
-      const idx = Math.max(buf.lastIndexOf(". "), buf.lastIndexOf("? "), buf.lastIndexOf("! "), buf.lastIndexOf("\n"), buf.lastIndexOf(": "));
-      if (idx >= 0) { enqueue(buf.slice(0, idx + 1)); buf = buf.slice(idx + 1); }
-      else if (buf.length > 120) { const c = buf.lastIndexOf(", "); if (c > 30) { enqueue(buf.slice(0, c + 1)); buf = buf.slice(c + 1); } }
+      const re = firstOut ? /[.!?…:\n]\s/g : /[.!?…,;:\n]\s/g;
+      let m, cut = -1;
+      while ((m = re.exec(buf))) cut = m.index + 1;
+      if (cut >= (firstOut ? 1 : 4)) { say(buf.slice(0, cut)); buf = buf.slice(cut); }   // la 1re phrase part dès qu'elle est finie, même courte
+      else if (!firstOut && buf.length > 60) {
+        const c = buf.lastIndexOf(" ");
+        if (c > 25) { say(buf.slice(0, c)); buf = buf.slice(c); }
+      } else if (firstOut && buf.length > 140) {
+        const c = buf.lastIndexOf(", "), c2 = buf.lastIndexOf(" "), k = c > 40 ? c + 1 : c2;
+        if (k > 40) { say(buf.slice(0, k)); buf = buf.slice(k); }
+      }
     },
     finish(cb) {
       if (tok !== speakTok) return;
       onDone = cb; fin = true;
-      if (buf.trim()) enqueue(buf); buf = "";
-      pump();
+      if (buf.trim()) say(buf);
+      buf = "";
+      check();
     }
   };
 }
 
 /* ---------- Conversation vocale mains libres ---------- */
-const V = { on: false, rec: null, mic: null, starting: false, phase: "listen", spoken: "" };
+const V = { on: false, rec: null, mic: null, starting: false, phase: "listen", spoken: "", carry: "", carryT: null, merge: true, gate: "", nullU: 0 };
+/* Réglages de vitesse (en millisecondes) :
+   endListen : silence qui marque la fin de ta phrase
+   endOther  : idem pendant que l'IA réfléchit ou parle
+   minSpeech : durée minimale d'une parole prise en compte
+   bargeMs   : durée de voix qui coupe la réponse de l'IA
+   carryMs   : attente maximale si ta phrase semble inachevée */
+const VT = { endListen: 650, endOther: 550, minSpeech: 220, minBlob: 1500, bargeMs: 320, carryMs: 1700 };
 const VLAB = { listen: "Écoute…", think: "Réflexion…", speak: "Réponse vocale", pause: "En pause", stop: "Arrêt" };
 const STOP_RE = /^\W*(arr[êe]t\w*|stop|tais[- ]?toi|silence|[çc]a suffit|attends?|attendez|pause)/i;
+const WAIT_RE = /^\W*(attends?|attendez|pause)/i;
 const END_RE = /(fin de (la )?conversation|termine[rz]? la conversation|au revoir|quitte|c['’]est fini|on arr[êe]te tout)/i;
+const HES = new Set(["euh", "heu", "hum", "et", "mais", "donc", "alors", "ou", "que", "qui", "de", "du", "des", "le", "la", "les", "un", "une", "au", "en", "pour", "avec", "comme", "si", "quand", "dans", "sur", "mon", "ma", "mes", "ce", "cette", "puis", "ensuite", "je", "tu", "il", "elle", "nous", "vous", "ils", "elles"]);
 const norm = s => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\u0600-\u06ff\s]/g, " ").split(/\s+/).filter(Boolean);
 function isEnd(t) { t = (t || "").trim(); return !!t && t.split(/\s+/).length <= 6 && END_RE.test(t); }
 function isEcho(t) {            // ce que le micro entend est-il juste la voix de l'assistant ?
-  const w = norm(t); if (w.length < 2) return true;
-  const sp = new Set(norm(V.spoken)); return w.filter(x => sp.has(x)).length / w.length >= 0.6;
+  const w = norm(t); if (!w.length) return true;
+  const sp = new Set(norm(V.spoken));
+  if (w.length < 2) return sp.has(w[0]) && w[0].length > 3;
+  return w.filter(x => sp.has(x)).length / w.length >= 0.6;
+}
+function incomplete(t) {        // la phrase semble-t-elle inachevée ? (« euh », « et », « mais »…)
+  t = (t || "").trim();
+  if (!t || /[.?!»"]$/.test(t)) return false;
+  if (/[,…]$/.test(t)) return true;
+  const w = norm(t); if (!w.length) return false;
+  return HES.has(w[w.length - 1]) || w.slice(-2).join(" ") === "parce que";
 }
 function vstate(s) { $("#voiceov").dataset.state = s; $("#vlabel").textContent = VLAB[s]; }
 function isStop(t) { t = (t || "").trim(); return !!t && t.split(/\s+/).length <= 4 && STOP_RE.test(t); }
-function setPhase(p) {
-  V.phase = p; vstate(p);
-  // Si l'écoute pendant la réponse est désactivée dans les réglages, on coupe le micro le temps de la voix
-
-}
+function setPhase(p) { V.phase = p; vstate(p); }
 function voiceStart() {
   if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)) return toast("La conversation vocale n’est pas disponible sur ce navigateur. Utilise Chrome.");
   if (!cur) newConv();
-  V.on = true; $("#voiceov").hidden = false; setPhase("listen"); ensureRec();
+  V.on = true; V.carry = ""; clearTimeout(V.carryT); V.spoken = "";
+  $("#voiceov").hidden = false; setPhase("listen"); ensureRec();
+  // Préchauffage : ouvre la connexion au serveur et réveille la voix de synthèse
+  try { fetch(API_BASE + "/api/health", { cache: "no-store" }).catch(() => {}); } catch {}
+  try {
+    if (window.speechSynthesis) {
+      pickVoice();
+      const w = new SpeechSynthesisUtterance(" "); w.volume = 0; w.lang = S.lang;
+      speechSynthesis.speak(w);
+    }
+  } catch {}
 }
 function voiceStop() {
-  V.on = false; stopSpeaking(); stopMic();
+  V.on = false; clearTimeout(V.carryT); V.carry = "";
+  stopSpeaking(); stopMic();
   if (V.rec) { const r = V.rec; V.rec = null; try { r.abort(); } catch {} }
   vstate("stop"); $("#voiceov").hidden = true;
 }
@@ -732,11 +796,15 @@ function stopMic() {
   try { m.stream.getTracks().forEach(t => t.stop()); } catch {}
   try { m.ctx.close(); } catch {}
 }
+function flushCarry() {           // la phrase en attente n'a pas été complétée : on l'envoie telle quelle
+  const c = V.carry; V.carry = ""; clearTimeout(V.carryT);
+  if (c && V.on) { abortChat(); stopSpeaking(); handleVoice(c); }
+}
 async function startRec() {
   if (V.starting || V.mic) return;
   V.starting = true;
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
   catch { V.starting = false; toast("Autorise le microphone dans les réglages du navigateur."); voiceStop(); return; }
   V.starting = false;
   if (!V.on) { stream.getTracks().forEach(t => t.stop()); return; }
@@ -749,32 +817,32 @@ async function startRec() {
   const m = { stream, ctx, rec: null, raf: 0, dead: false };
   V.mic = m;
 
-  let rec = null, chunks = [], speaking = false, speechStart = 0, lastVoice = 0, noise = 0.012, calib = 0, interrupted = false, t0 = performance.now();
+  let rec = null, chunks = [], speaking = false, speechStart = 0, lastVoice = 0, noise = 0.012, interrupted = false, bargeT = 0, t0 = performance.now();
   const startUtt = () => {
     if (rec) return;
-    chunks = []; rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined); m.rec = rec;
+    chunks = [];
+    const o = type ? { mimeType: type, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 };
+    try { rec = new MediaRecorder(stream, o); } catch { rec = new MediaRecorder(stream); }
+    m.rec = rec;
     rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-    rec.start(250);
+    rec.start(200);
   };
   const endUtt = (send) => {
+    const wasInt = interrupted;
     const r = rec; rec = null; m.rec = null;
     if (!r || r.state === "inactive") return;
     r.onstop = async () => {
       const blob = new Blob(chunks, { type: r.mimeType || type || "audio/webm" }); chunks = [];
-      if (!send || m.dead || !V.on || blob.size < 2500) return;
-      let text = "";
-      try { text = await transcribe(blob); }
-      catch (e) { if (V.on) { toast(e.message || "Transcription impossible."); if (V.phase === "think") setPhase("listen"); } return; }
-      text = (text || "").trim();
-      if (!V.on) return;
-      if (!text) { if (V.phase === "think") setPhase("listen"); return; }
-      if (isEnd(text)) { voiceStop(); return; }
-      const stopW = isStop(text);
-      if (V.phase === "speak" || V.phase === "think" && interrupted) {
-        if (!stopW && isEcho(text)) return;
+      if (!send || m.dead || !V.on || blob.size < VT.minBlob) return;
+      // Tour de parole normal : la voix part directement vers le modèle (transcription + réponse en un seul appel)
+      if (V.merge && V.phase === "listen" && !wasInt && !V.carry) {
+        let aud;
+        try { aud = { audio: await blobToB64(blob), mimeType: (blob.type || "audio/webm").split(";")[0] }; } catch { return; }
+        const res = await handleVoice("", aud);
+        if (res !== "failed") return;
+        V.merge = false; setPhase("listen");        // problème : on repasse sur l'ancien chemin
       }
-      if (stopW) { if (V.phase === "listen" && !interrupted) { voiceStop(); } else { abortChat(); stopSpeaking(); setPhase("listen"); } return; }
-      abortChat(); stopSpeaking(); handleVoice(text);
+      await legacyTurn(blob, wasInt);
     };
     try { r.stop(); } catch {}
   };
@@ -784,16 +852,25 @@ async function startRec() {
     an.getByteTimeDomainData(buf);
     let s = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; }
     const rms = Math.sqrt(s / buf.length), now = performance.now();
-    if (now - t0 < 600) { noise = Math.max(noise, Math.min(rms * 1.5, 0.05)); calib++; }
-    const talking = V.phase === "speak" ? rms > Math.max(noise * 3.2, 0.06) : rms > Math.max(noise * 2.4, 0.022);
+    if (now - t0 < 400) noise = Math.max(noise, Math.min(rms * 1.5, 0.03));
+    const inSpeak = V.phase === "speak";
+    let talking = inSpeak ? rms > Math.max(noise * 3.2, 0.06) : rms > Math.max(noise * 2.4, 0.022);
+    if (inSpeak && !S.barge) talking = false;     // écoute coupée pendant la réponse (réglage)
+
+    // Interruption à la voix : si tu parles franchement par-dessus FERIDE AI, elle se tait aussitôt
+    if (inSpeak && S.barge) {
+      if (rms > Math.max(noise * 4, 0.085)) {
+        if (!bargeT) bargeT = now;
+        else if (now - bargeT > VT.bargeMs) { bargeT = 0; abortChat(); stopSpeaking(); setPhase("listen"); }
+      } else bargeT = 0;
+    } else bargeT = 0;
+
     if (talking) {
       lastVoice = now;
       if (!speaking) { speaking = true; speechStart = now; interrupted = V.phase !== "listen"; startUtt(); }
-    } else if (speaking && now - lastVoice > (V.phase === "listen" ? 1100 : 700)) {
+    } else if (speaking && now - lastVoice > (V.phase === "listen" ? VT.endListen : VT.endOther)) {
       speaking = false;
-      const dur = lastVoice - speechStart;
-      endUtt(dur > 350);
-      if (V.phase === "think" || V.phase === "speak") interrupted = false;
+      endUtt(lastVoice - speechStart > VT.minSpeech);
     }
     if (speaking && now - speechStart > 45000) { speaking = false; endUtt(true); }
     if (!speaking && !talking && V.phase === "listen" && !rec) noise = noise * 0.995 + Math.min(rms, 0.04) * 0.005;
@@ -801,15 +878,77 @@ async function startRec() {
   };
   m.raf = requestAnimationFrame(tick);
 }
-async function handleVoice(text) {
-  if (busy) { abortChat(); for (let k = 0; k < 40 && busy; k++) await new Promise(x => setTimeout(x, 50)); }
-  V.spoken = "";
-  setPhase("think");
-  if (!window.speechSynthesis) { await send(text, { voice: true }); if (V.on) { setPhase("listen"); ensureRec(); } return; }
-  const vs = voiceStreamer();
-  await send(text, { voice: true, onText: t => vs.push(t) });
+/* Ancien chemin (sert aux interruptions et de secours) : transcription, puis décision, puis réponse */
+async function legacyTurn(blob, wasInt) {
+  let text = "";
+  try { text = await transcribe(blob); }
+  catch (e) { if (V.on) { toast(e.message || "Transcription impossible."); if (V.phase === "think") setPhase("listen"); } return; }
+  text = (text || "").trim();
   if (!V.on) return;
-  vs.finish(() => { if (V.on) { setPhase("listen"); ensureRec(); } });
+  if (!text) { if (V.phase === "think") setPhase("listen"); return; }
+
+  const stopW = isStop(text);
+  // Ce que le micro a entendu n'est que la voix de FERIDE AI : on l'ignore
+  if (wasInt && !stopW && isEcho(text)) return;
+
+  // Suite d'une phrase restée en attente
+  clearTimeout(V.carryT);
+  const had = V.carry; V.carry = "";
+  if (had) text = (had + " " + text).trim();
+
+  if (isEnd(text)) { voiceStop(); return; }
+  if (stopW && !had) {
+    if (V.phase === "listen" && !wasInt) { if (!WAIT_RE.test(text)) voiceStop(); }
+    else { abortChat(); stopSpeaking(); setPhase("listen"); }
+    return;
+  }
+  // Phrase inachevée (« euh », « et », « mais »…) : on attend la suite avant de répondre
+  if (incomplete(text)) {
+    if (V.phase !== "listen") { abortChat(); stopSpeaking(); setPhase("listen"); }
+    V.carry = text; V.carryT = setTimeout(flushCarry, VT.carryMs);
+    return;
+  }
+  abortChat(); stopSpeaking(); handleVoice(text);
+}
+
+/* Décision prise dès que la transcription de ta voix arrive (avant la réponse) :
+   true = on répond, false = on ne répond pas */
+function voiceGate(tr) {
+  if (tr === null || tr === undefined) {          // le serveur n'a pas pu transcrire : si cela se répète, on change de chemin
+    V.nullU++; if (V.nullU >= 2) V.merge = false;
+    return true;
+  }
+  V.nullU = 0;
+  const t = String(tr).trim();
+  if (!t) { V.gate = "empty"; return false; }
+  if (isEnd(t)) { V.gate = "end"; voiceStop(); return false; }
+  if (isStop(t)) {
+    if (WAIT_RE.test(t)) { V.gate = "wait"; return false; }      // « attends » : on continue d'écouter
+    V.gate = "end"; voiceStop(); return false;
+  }
+  if (incomplete(t)) {                            // phrase inachevée : on attend la suite
+    V.carry = t; clearTimeout(V.carryT); V.carryT = setTimeout(flushCarry, VT.carryMs);
+    V.gate = "carry"; return false;
+  }
+  return true;
+}
+
+/* Lance une réponse. text = texte déjà transcrit ; aud = enregistrement envoyé tel quel au modèle.
+   Retourne "ok", "gated" (pas de réponse voulue) ou "failed" (le chemin direct a échoué). */
+async function handleVoice(text, aud) {
+  if (busy) { abortChat(); for (let k = 0; k < 40 && busy; k++) await new Promise(x => setTimeout(x, 50)); }
+  V.spoken = ""; V.gate = "";
+  setPhase("think");
+  const vs = window.speechSynthesis ? voiceStreamer() : null;
+  const o = { voice: true, onText: t => { if (vs) vs.push(t); } };
+  if (aud) { o.audio = aud; o.onUser = voiceGate; }
+  await send(text || "", o);
+  if (!V.on) return "ok";
+  if (aud && o.failed) return "failed";
+  if (aud && V.gate) { V.gate = ""; setPhase("listen"); return "gated"; }
+  if (vs) vs.finish(() => { if (V.on) { setPhase("listen"); ensureRec(); } });
+  else { setPhase("listen"); ensureRec(); }
+  return "ok";
 }
 
 /* ---------- Pages secondaires ---------- */
@@ -867,7 +1006,7 @@ function renderPage(v) {
       '<label class="field"><span>Voix</span><select id="sVoice"><option value="">Automatique</option>' + vs.filter(v => v.lang.startsWith(S.lang.slice(0, 2))).map(v => '<option value="' + esc(v.voiceURI) + '"' + (S.voice === v.voiceURI ? " selected" : "") + ">" + esc(v.name) + "</option>").join("") + "</select></label>" +
       '<label class="field"><span>Vitesse de la voix</span><input type="range" id="sRate" min="0.6" max="1.6" step="0.1" value="' + S.rate + '"></label>' +
       '<label class="field"><span>Volume</span><input type="range" id="sVol" min="0" max="1" step="0.1" value="' + S.volume + '"></label>' +
-      '<label class="field"><span><input type="checkbox" id="sBarge"' + (S.barge ? " checked" : "") + '> Écouter pendant que FERIDE AI parle (pour pouvoir dire « arrête »)</span></label>' +
+      '<label class="field"><span><input type="checkbox" id="sBarge"' + (S.barge ? " checked" : "") + '> Écouter pendant que FERIDE AI parle (pour pouvoir l’interrompre). À décocher si tu utilises le haut-parleur et que FERIDE AI s’interrompt toute seule.</span></label>' +
       '<div class="row2"><button class="btn alt" id="sTest">Tester la voix</button></div>' +
       '<h2>À propos</h2><p class="hint">FERIDE AI — interface v' + VERSION_UI + (S._ver ? " — serveur v" + esc(S._ver) : "") + "</p>";
     $("#sLang").onchange = e => { S.lang = e.target.value; S.voice = ""; saveSettings(); renderPage("settings"); };
@@ -964,7 +1103,7 @@ document.addEventListener("click", async e => {
 
 window.addEventListener("online", checkHealth);
 window.addEventListener("offline", checkHealth);
-if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { if (view === "settings") renderPage("settings"); };
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { voiceCache = null; if (view === "settings") renderPage("settings"); };
 
 /* ---------- Démarrage ---------- */
 (async function init() {
