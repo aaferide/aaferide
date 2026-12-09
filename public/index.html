@@ -215,9 +215,9 @@ input[type=range]{width:100%}
 <script>
 "use strict";
 /* ============================================================
-   FERIDE AI — interface v7.2 (voix ultra-rapide)
+   FERIDE AI — interface v7.3 (modification réelle des photos)
    ============================================================ */
-const VERSION_UI = "7.2";
+const VERSION_UI = "7.3";
 const API_BASE = /github\.io$/.test(location.hostname)
   ? "https://aaferide.aaferide-abdou-bb.workers.dev" : "";
 
@@ -487,6 +487,21 @@ function compressImage(file) {
     img.src = url;
   });
 }
+/* Réduit une image déjà affichée (data URL) avant de la renvoyer au serveur pour une nouvelle modification */
+function shrinkData(url) {
+  return new Promise(res => {
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 1280 / Math.max(im.width, im.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      res(c.toDataURL("image/jpeg", 0.85));
+    };
+    im.onerror = () => res(url);
+    im.src = url;
+  });
+}
 function loadScript(src) {
   return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
 }
@@ -525,7 +540,12 @@ async function addFiles(list) {
 }
 
 /* ---------- Envoi ---------- */
-const EDIT_RE = /(modifi|chang|transform|remplac|ajout|supprim|enl[eè]v|retir|am[ée]lior|retouch|mets|mettre|habill|d[ée]cor|arri[eè]re[- ]plan|\bfond\b|plage|restaurant|luminosit|posture|v[êe]tement|costume|robe|chemise|enhance|edit|remove|background|rends|pose|pays|ville|\blieu\b|voyage|\bFrance\b|\bParis\b)/i;
+/* Reconnaissance automatique : analyse / modification / création d'image.
+   - Photo jointe + consigne (qui n'est pas une simple question d'analyse) => MODIFICATION de la photo.
+   - Photo jointe sans texte, ou question d'analyse (« décris », « que vois-tu »…) => analyse.
+   - Demande de création sans photo => CRÉATION d'une image.
+   - Consigne de retouche juste après une image affichée => nouvelle MODIFICATION de cette image. */
+const EDIT_RE = /(modifi|chang|transform|remplac|ajout|supprim|enl[eè]v|retir|am[ée]lior|retouch|mets|mettre|met-|habill|d[ée]cor|arri[eè]re[- ]plan|\bfond\b|plage|restaurant|luminosit|posture|v[êe]tement|costume|robe|chemise|enhance|edit|remove|background|rends|\bpose\b|pays|ville|\blieu\b|voyage|\bFrance\b|\bParis\b|\bfais\b|\bporte|porter|portant|lunettes|cheveux|barbe|coiffure|coupe|couleur|tenue|maquill|cadre|montagne|\bmer\b|for[êe]t|neige|nuit|soleil|style|cartoon|vintage|noir et blanc|r[ée]aliste|\bveux\b|transpose|emm[eè]ne|place-moi|colori|plus (clair|sombre|grand|petit)|agrandi|rajeun|vieilli|sourire|sourit)/i;
 const NOEDIT_RE = /(d[ée]cri|analys|expliq|qu['’ ]est|que vois|\blis\b|traduis|r[ée]sum|combien|c['’]est quoi|identifie)/i;
 const CREATE_RE = /((cr[ée]e|g[ée]n[èe]re|dessine|fabrique|produis|imagine|fais)[^.?!]{0,50}(image|photo|illustration|affiche|logo|dessin|paysage|portrait|visuel|banni[eè]re|poster|flyer))|((une?|des) (image|illustration|affiche|logo|visuel) (de|d['’]|du|pour))/i;
 
@@ -554,16 +574,39 @@ async function send(text, opts) {
   atts.forEach(() => {}); lib.slice(0, atts.length).forEach(it => idb.put("library", it));
   if (!opts.audio) { renderThread(); typing(true); }
 
-  let route = "chat";
-  if (images.length) route = (EDIT_RE.test(text) && !NOEDIT_RE.test(text)) ? "image" : "chat";
-  else if (!pdfs.length && !texts.length && CREATE_RE.test(text)) route = "image";
+  // Choix automatique : analyse (chat) ou image (création / modification)
+  let route = "chat", editSrc = [];
+  const isAnalysis = NOEDIT_RE.test(text) && !EDIT_RE.test(text);
+  if (images.length) {
+    if (text && !isAnalysis) { route = "image"; editSrc = images; }
+  } else if (!pdfs.length && !texts.length && !opts.audio) {
+    if (CREATE_RE.test(text)) route = "image";
+    else {
+      // Retouche de l'image qui vient d'être affichée (« mets-lui des lunettes », « change le fond »…)
+      const prev = cur.msgs[cur.msgs.length - 2];
+      if (prev && prev.role === "assistant" && prev.image && EDIT_RE.test(text) && !NOEDIT_RE.test(text)) {
+        route = "image"; editSrc = [prev.image];
+      }
+    }
+  }
 
   let reply = "";
   try {
     let d;
     if (route === "image") {
-      d = await api("/api/image", { message: text, images });
-      cur.msgs.push({ role: "assistant", content: d.reply, image: d.image });
+      let body;
+      if (editSrc.length) {
+        const src = await Promise.all(editSrc.map(s => s.startsWith("data:image/jpeg") ? s : shrinkData(s)));
+        const instr = "Modifie directement cette photo selon la demande ci-dessous, puis renvoie l'image modifiée (pas une description). " +
+          "Conserve exactement le visage, l'identité, les traits, la couleur de peau, la coiffure et les proportions de chaque personne, ainsi que la pose, " +
+          "sauf si la demande dit explicitement de les changer. Ne change que ce qui est demandé. Rendu photoréaliste, lumière et ombres cohérentes. Demande : " + text;
+        body = { message: instr, userMessage: text, mode: "edit", keepIdentity: true, images: src };
+      } else {
+        body = { message: text, userMessage: text, mode: "create", images: [] };
+      }
+      d = await api("/api/image", body);
+      if (!d.image) throw new Error(d.reply ? "Image non générée : " + d.reply : "Le serveur n’a renvoyé aucune image.");
+      cur.msgs.push({ role: "assistant", content: d.reply && d.reply !== d.image ? d.reply : "", image: d.image });
       const it = { id: uid(), type: "image", name: (text || "Image").slice(0, 50), date: Date.now(), conv: cur.id, data: d.image };
       lib.unshift(it); idb.put("library", it);
       reply = "";
