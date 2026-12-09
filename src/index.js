@@ -1,5 +1,5 @@
 /* =====================================================================
-   FERIDE AI — Worker v6.8
+   FERIDE AI — Worker v6.9
    Fichier : src/index.js
    Compatible avec index.html v7.3 (modification réelle des photos)
    Routes  : GET  /api/health
@@ -8,9 +8,14 @@
              POST /api/transcribe  (voix -> texte, conversation vocale)
    Secrets : GEMINI_API_KEY (obligatoire)
    Variables optionnelles : TEXT_MODEL, IMAGE_MODEL, TRANSCRIBE_MODEL, VOICE_MODEL
+   Nouveautés v6.9 (vitesse) :
+   - voix : consigne système plus courte, donc réponse plus rapide
+   - écrit : les questions courtes et simples utilisent le modèle rapide
+     avec réflexion minimale (les sujets, exercices et codes gardent la
+     réflexion complète)
    ===================================================================== */
 
-const VERSION = "6.8";
+const VERSION = "6.9";
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/";
 const TEXT_FALLBACK = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
 const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
@@ -44,6 +49,10 @@ Action : donne le corrigé complet ET, pour chaque élément, explique comment l
 - les erreurs fréquentes à éviter.
 Si la demande est ambiguë, applique le MODE 1.`;
 
+/* version courte pour la voix : moins de texte à lire = réponse plus rapide */
+const SYSTEM_VOICE_BASE = `Tu es FERIDE AI, un assistant professionnel et polyvalent (informatique, réseaux, programmation, études, rédaction, culture générale, etc.).
+Réponds dans la langue de l'utilisateur (français par défaut), avec exactitude.`;
+
 const SYSTEM_VOICE = `
 
 MODE VOIX (conversation parlée, prioritaire sur le style écrit) :
@@ -67,6 +76,9 @@ MODE FERIDE CODE :
 - Ne donne jamais de morceaux à remplacer ni de « ... le reste du code ».
 - Préserve l'existant : ne supprime rien sans l'accord de l'utilisateur, ne modifie que ce qui est demandé.
 - Termine par les étapes à suivre, courtes et numérotées.`;
+
+/* Sujets qui demandent une vraie réflexion : on ne les passe jamais en mode rapide */
+const HARD_RE = /(corrig|sujet|dissertation|commentaire|exercice|probl[eè]me|d[ée]tail|explique|expliqu|d[ée]montr|prouve|calcul|r[ée]sous|r[ée]solu|code|programme|script|analyse|compar|r[ée]dige|r[ée]daction|[ée]cris|plan\b|projet|fichier|erreur|bug|commande)/i;
 
 /* ---------- utilitaires ---------- */
 const CORS = {
@@ -119,7 +131,7 @@ function withThinking(payload, th) {
 }
 
 /* appelle Gemini en essayant les modèles l'un après l'autre
-   opts.fast = réflexion minimale (voix) */
+   opts.fast = réflexion minimale (voix et questions simples) */
 async function callGemini(env, models, method, payload, opts = {}) {
   let status = 500, text = "";
   const alive = models.filter(m => !BAD.has(m));
@@ -258,18 +270,32 @@ async function handleChat(request, env) {
 
   const audio = !!body.audio;
   const voice = !!body.voice || audio;
-  const system = SYSTEM_BASE + (voice ? SYSTEM_VOICE : "") + (audio ? SYSTEM_AUDIO : "") + (body.code ? SYSTEM_CODE : "");
+
+  // Question écrite courte et simple, sans pièce jointe : réponse rapide
+  const msg = String(body.message || "").trim();
+  const hasImages = Array.isArray(body.images) && body.images.length > 0;
+  const hasFiles = Array.isArray(body.files) && body.files.length > 0;
+  const simple = !voice && !body.code && !hasImages && !hasFiles &&
+    msg.length > 0 && msg.length <= 140 && !HARD_RE.test(msg);
+
+  const system = (voice ? SYSTEM_VOICE_BASE + SYSTEM_VOICE : SYSTEM_BASE) +
+    (audio ? SYSTEM_AUDIO : "") + (body.code ? SYSTEM_CODE : "");
   const payload = {
     systemInstruction: { parts: [{ text: system }] },
     contents,
-    generationConfig: { temperature: voice ? 0.7 : 0.6, maxOutputTokens: voice ? 500 : 8192 }
+    generationConfig: {
+      temperature: voice ? 0.7 : 0.6,
+      maxOutputTokens: voice ? 500 : (simple ? 1500 : 8192)
+    }
   };
-  // Voix : modèle rapide et réflexion minimale. Écrit : modèle habituel.
+  // Voix et questions simples : modèle rapide et réflexion minimale. Le reste : modèle habituel.
   const models = voice
     ? uniq([env.VOICE_MODEL, TEXT_FALLBACK[0], env.TEXT_MODEL, ...TEXT_FALLBACK])
-    : uniq([env.TEXT_MODEL, ...TEXT_FALLBACK]);
+    : simple
+      ? uniq([TEXT_FALLBACK[0], env.TEXT_MODEL, ...TEXT_FALLBACK])
+      : uniq([env.TEXT_MODEL, ...TEXT_FALLBACK]);
 
-  const r = await callGemini(env, models, "streamGenerateContent?alt=sse", payload, { fast: voice });
+  const r = await callGemini(env, models, "streamGenerateContent?alt=sse", payload, { fast: voice || simple });
   if (!r.res) return fail(r.status, r.text);
 
   // Réponse complète demandée (sans streaming)
