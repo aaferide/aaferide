@@ -1,7 +1,7 @@
 /* =====================================================================
-   FERIDE AI — Worker v6.7
+   FERIDE AI — Worker v6.8
    Fichier : src/index.js
-   Compatible avec index.html v7.1 (interface page blanche, voix ultra-rapide)
+   Compatible avec index.html v7.3 (modification réelle des photos)
    Routes  : GET  /api/health
              POST /api/chat        (streaming SSE : data: {"t":"..."})
              POST /api/image       (création et modification d'images)
@@ -10,10 +10,11 @@
    Variables optionnelles : TEXT_MODEL, IMAGE_MODEL, TRANSCRIBE_MODEL, VOICE_MODEL
    ===================================================================== */
 
-const VERSION = "6.7";
+const VERSION = "6.8";
 const GEMINI = "https://generativelanguage.googleapis.com/v1beta/models/";
 const TEXT_FALLBACK = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"];
 const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
+const IMAGE_FALLBACK = ["gemini-2.5-flash-image"];
 
 /* ---------- consignes de FERIDE AI ---------- */
 const SYSTEM_BASE = `Tu es FERIDE AI, un assistant professionnel, polyvalent et fiable (informatique, réseaux, programmation, cybersécurité défensive, bases de données, Android, serveurs/cloud, études, rédaction, etc.).
@@ -80,9 +81,13 @@ function json(data, status = 200) {
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...CORS }
   });
 }
-function fail(status, text) {
+function fail(status, text, kind) {
   let msg = "Erreur du service IA (" + status + ").";
-  if (status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(text || "")) msg = "Le quota Gemini est dépassé. Réessaie plus tard.";
+  if (status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(text || "")) {
+    msg = kind === "image"
+      ? "Le quota d'images Gemini est dépassé ou non activé sur ta clé (la génération d'images demande souvent la facturation Google). Réessaie plus tard ou active la facturation."
+      : "Le quota Gemini est dépassé. Réessaie plus tard.";
+  }
   else if (status === 401 || status === 403) msg = "Clé Gemini invalide ou non autorisée.";
   else if (status === 404) msg = "Modèle indisponible.";
   else if (status === 400 && /API key/i.test(text || "")) msg = "Clé Gemini invalide.";
@@ -302,12 +307,15 @@ async function handleChat(request, env) {
 }
 
 /* ---------- /api/image ---------- */
+/* Création (sans photo) et modification réelle (avec photo) d'images.
+   L'interface v7.3 envoie : { message, userMessage, mode: "edit" | "create", keepIdentity, images: [dataUrl] }.
+   Le texte de la consigne est construit ici (userMessage = la phrase de l'utilisateur). */
 async function handleImage(request, env) {
   if (!env.GEMINI_API_KEY) return json({ success: false, error: "GEMINI_API_KEY manquante dans les secrets Cloudflare." }, 500);
   const body = await readBody(request);
   if (!body) return json({ success: false, error: "Requête invalide." }, 400);
 
-  const prompt = String(body.message || body.prompt || "").trim();
+  const prompt = String(body.userMessage || body.message || body.prompt || "").trim();
   const photos = (Array.isArray(body.images) ? body.images : []).slice(0, 3).map(parseDataUrl).filter(Boolean);
   if (!prompt && !photos.length) return json({ success: false, error: "Décris l'image à créer ou la modification souhaitée." }, 400);
 
@@ -315,32 +323,41 @@ async function handleImage(request, env) {
   if (photos.length) {
     parts.push({
       text:
-        "Modifie cette photo selon la demande suivante, en conservant exactement le visage, l'identité, les traits et la morphologie de la personne. " +
-        "Ne change que ce qui est demandé (vêtements, décor, fond, lumière). Rendu photoréaliste. Demande : " + (prompt || "améliore la photo")
+        "Tu es un éditeur photo. Modifie directement la photo fournie selon la demande, et renvoie UNIQUEMENT l'image modifiée (pas une description). " +
+        "Conserve exactement le visage, l'identité, les traits, la couleur de peau, la coiffure, l'âge et la morphologie de chaque personne, ainsi que sa pose, " +
+        "sauf si la demande dit explicitement de les changer. Ne change que ce qui est demandé (vêtements, décor, fond, paysage, lumière). " +
+        "Rendu photoréaliste, éclairage et ombres cohérents avec la nouvelle scène. Demande : " + (prompt || "améliore la photo")
     });
     photos.forEach(p => parts.push({ inlineData: p }));
   } else {
-    parts.push({ text: "Crée une image réaliste et de haute qualité : " + prompt });
+    parts.push({ text: "Crée une image réaliste et de haute qualité, et renvoie l'image : " + prompt });
   }
 
-  const model = env.IMAGE_MODEL || DEFAULT_IMAGE_MODEL;
-  const r = await callGemini(env, [model], "generateContent", {
+  const models = uniq([env.IMAGE_MODEL, DEFAULT_IMAGE_MODEL, ...IMAGE_FALLBACK]);
+  const r = await callGemini(env, models, "generateContent", {
     contents: [{ role: "user", parts }],
     generationConfig: { responseModalities: ["TEXT", "IMAGE"] }
   });
-  if (!r.res) return fail(r.status, r.text);
+  if (!r.res) return fail(r.status, r.text, "image");
 
   try {
     const j = await r.res.json();
+    if (j.promptFeedback && j.promptFeedback.blockReason) {
+      return json({ success: false, error: "La demande a été bloquée par les filtres de sécurité de Gemini. Reformule ta demande." }, 502);
+    }
     const outParts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
     const img = outParts.find(p => p.inlineData || p.inline_data);
-    if (!img) return json({ success: false, error: "Aucune image générée. Reformule ta demande." }, 502);
+    if (!img) {
+      const txt = outParts.map(p => p.text || "").join(" ").trim().slice(0, 220);
+      return json({ success: false, error: txt ? "Le modèle n'a pas produit d'image : " + txt : "Aucune image générée. Reformule ta demande." }, 502);
+    }
     const d = img.inlineData || img.inline_data;
     const mime = d.mimeType || d.mime_type || "image/png";
     return json({
       success: true,
       reply: photos.length ? "Voici ta photo modifiée." : "Voici ton image.",
-      image: "data:" + mime + ";base64," + d.data
+      image: "data:" + mime + ";base64," + d.data,
+      model: r.model
     });
   } catch {
     return json({ success: false, error: "Échec de la génération d'image." }, 502);
