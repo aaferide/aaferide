@@ -77,11 +77,25 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .tools{display:flex;gap:4px;margin-top:6px}
 .tools button{padding:6px 8px;border-radius:8px;color:var(--muted);font-size:13px}
 .tools button:active{background:var(--panel2)}
-.dl{color:#1d4ed8;font-size:14px}
+.dl{color:#1d4ed8;font-size:14px;cursor:pointer}
 .typing{color:var(--muted)}
 .typing i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--muted);margin-right:4px;animation:bl 1.2s infinite}
 .typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
 @keyframes bl{0%,80%,100%{opacity:.25}40%{opacity:1}}
+
+/* Zone de génération d'image (création et modification) */
+.genbox{position:relative;width:100%;max-width:420px;aspect-ratio:1;border-radius:16px;overflow:hidden;background:var(--panel2);border:1px solid var(--line);margin:6px 0}
+.genbox::before{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.65) 50%,transparent 70%);background-size:220% 100%;animation:shim 1.6s linear infinite}
+@keyframes shim{0%{background-position:150% 0}100%{background-position:-70% 0}}
+.genprev{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(14px) brightness(.9);transform:scale(1.1);opacity:.75}
+.genin{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}
+.genspin{width:34px;height:34px;border-radius:50%;border:3px solid rgba(47,107,255,.25);border-top-color:var(--blue);animation:spin 0.9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.gentxt{font-weight:600;color:var(--text)}
+.genbar{width:70%;max-width:240px;height:6px;border-radius:6px;background:rgba(0,0,0,.12);overflow:hidden}
+.genbar i{display:block;height:100%;width:40%;border-radius:6px;background:var(--blue);animation:bar 1.3s ease-in-out infinite}
+@keyframes bar{0%{margin-left:-40%}100%{margin-left:100%}}
+.gensec{font-size:13px;color:var(--muted)}
 
 /* Markdown */
 .ai h1,.ai h2,.ai h3,.ai h4{margin:16px 0 6px;line-height:1.3}
@@ -230,9 +244,10 @@ input[type=range]{width:100%}
 <script>
 "use strict";
 /* ============================================================
-   FERIDE AI — interface v7.4 (menu du bouton + : Appareil photo, Photos, Fichiers)
+   FERIDE AI — interface v7.6
+   (v7.4 + zone de génération d'image animée « Création de l'image… » + bouton « Modifier à nouveau »)
    ============================================================ */
-const VERSION_UI = "7.4";
+const VERSION_UI = "7.6";
 const API_BASE = /github\.io$/.test(location.hostname)
   ? "https://aaferide.aaferide-abdou-bb.workers.dev" : "";
 
@@ -466,7 +481,7 @@ function renderThread() {
         (m.files || []).map(f => '<span class="fchip">📎 ' + esc(f) + "</span>").join("") +
         (m.files && m.files.length && m.content ? "<br>" : "") + esc(m.content) + "</div></div>";
     }
-    const img = m.image ? '<img class="gen" src="' + m.image + '" alt="Image générée"><a class="dl" data-dl="' + i + '">Télécharger l’image</a>' : "";
+    const img = m.image ? '<img class="gen" src="' + m.image + '" alt="Image générée"><a class="dl" data-dl="' + i + '">Télécharger l’image</a> &nbsp;·&nbsp; <a class="dl" data-redo="' + i + '">Modifier à nouveau</a>' : "";
     return '<div class="m"><div class="ai' + (m.error ? " err" : "") + '">' + md(m.content) + img + "</div>" +
       (m.error ? "" : '<div class="tools"><button data-act="copy" data-i="' + i + '">Copier</button><button data-act="speak" data-i="' + i + '">Écouter</button></div>') + "</div>";
   }).join("");
@@ -479,6 +494,34 @@ function typing(on) {
   const d = document.createElement("div"); d.id = "typing"; d.className = "m";
   d.innerHTML = '<div class="ai typing"><i></i><i></i><i></i></div>';
   $("#thread").appendChild(d); scrollDown();
+}
+
+/* Zone de génération d'image : affichée tout de suite, remplacée par l'image finale.
+   src = images sources en cas de modification (la première sert d'aperçu flou). Retourne une fonction qui l'enlève. */
+function showGen(src) {
+  const editing = !!(src && src.length);
+  const old = $("#genbox"); if (old) old.remove();
+  const d = document.createElement("div"); d.id = "genbox"; d.className = "m";
+  d.innerHTML = '<div class="ai"><div class="genbox">' +
+    (editing ? '<img class="genprev" alt="">' : "") +
+    '<div class="genin"><div class="genspin"></div><div class="gentxt" id="genTxt"></div>' +
+    '<div class="genbar"><i></i></div><div class="gensec" id="genSec"></div></div></div></div>';
+  $("#thread").appendChild(d);
+  if (editing) { const pv = d.querySelector(".genprev"); if (pv) pv.src = src[0]; }
+  scrollDown();
+  const steps = editing
+    ? ["Modification de l’image…", "Application des changements…", "Finalisation du rendu…", "Cela prend un peu plus de temps que prévu…"]
+    : ["Création de l’image…", "Ajout des détails…", "Finalisation du rendu…", "Cela prend un peu plus de temps que prévu…"];
+  const t0 = Date.now();
+  const tick = () => {
+    const s = Math.floor((Date.now() - t0) / 1000), k = s < 6 ? 0 : s < 14 ? 1 : s < 28 ? 2 : 3;
+    const a = $("#genTxt"), b = $("#genSec");
+    if (a) a.textContent = steps[k];
+    if (b) b.textContent = s + " s";
+  };
+  tick();
+  const iv = setInterval(tick, 1000);
+  return () => { clearInterval(iv); const g = $("#genbox"); if (g) g.remove(); };
 }
 
 /* ---------- Pièces jointes ---------- */
@@ -605,6 +648,10 @@ async function send(text, opts) {
     }
   }
 
+  // Création ou modification d'image : on affiche tout de suite la zone de génération animée
+  let stopGen = null;
+  if (route === "image" && !opts.audio) { typing(false); stopGen = showGen(editSrc); }
+
   let reply = "";
   try {
     let d;
@@ -662,6 +709,7 @@ async function send(text, opts) {
   } catch (e) {
     cur.msgs.push({ role: "assistant", content: "⚠️ " + (e.message || "Erreur inconnue."), error: true });
   }
+  if (stopGen) stopGen();
   typing(false); busy = false;
   renderThread(); await saveCur();
   return reply;
@@ -1129,7 +1177,7 @@ $("#menuBtn").onclick = () => side(true);
 $("#scrim").onclick = () => side(false);
 
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-v],[data-open],[data-ren],[data-del],[data-card],[data-rm],[data-act],[data-dl],[data-libdl],[data-copycode],[data-newproj],[data-tpl],[data-exp]");
+  const t = e.target.closest("[data-v],[data-open],[data-ren],[data-del],[data-card],[data-rm],[data-act],[data-dl],[data-redo],[data-libdl],[data-copycode],[data-newproj],[data-tpl],[data-exp]");
   if (!t) return;
   const d = t.dataset;
   if (d.v) {
@@ -1161,6 +1209,11 @@ document.addEventListener("click", async e => {
     if (d.act === "copy") copyText(m.content); else speak(m.content);
   } else if (d.dl !== undefined) {
     const m = cur.msgs[+d.dl]; if (m && m.image) download("feride-image." + (m.image.includes("jpeg") ? "jpg" : "png"), m.image);
+  } else if (d.redo !== undefined) {
+    // Modifier à nouveau : la prochaine consigne de retouche s'applique à la dernière image affichée
+    const last = cur && cur.msgs[cur.msgs.length - 1];
+    if (!last || !last.image || cur.msgs.indexOf(last) !== +d.redo) { toast("Seule la dernière image peut être modifiée directement."); return; }
+    inp.value = "Modifie cette image : "; autosize(); inp.focus(); toast("Écris ce que tu veux changer.");
   } else if (d.libdl) {
     const x = lib.find(i => i.id === d.libdl); if (x) download("feride-image." + (x.data.includes("jpeg") ? "jpg" : "png"), x.data);
   } else if (t.hasAttribute("data-copycode")) {
@@ -1187,5 +1240,6 @@ if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { voiceCache
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
 </script>
+<script src="voice-v75.js"></script>
 </body>
 </html>
