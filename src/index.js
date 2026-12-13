@@ -1,195 +1,269 @@
 /* =====================================================================
-   FERIDE AI — Module vocal v7.5
-   Fichier : public/voice-v75.js
-   À charger dans public/index.html, juste avant </body>, APRÈS le script principal :
-       <script src="voice-v75.js"></script>
-   Ne remplace rien : il surcharge seulement la partie conversation vocale de v7.4.
-   Nouveautés :
-   1. Interruption (barge-in) plus rapide : ~180 ms (seuil anti-écho conservé)
-   2. Fin de parole adaptative : 500 à 800 ms selon tes pauses
-   3. Coupure réseau : pause, reprise automatique, contexte conservé
-   4. Écran maintenu allumé + reprise du micro au retour sur l'appli
-   5. Mesures réelles (Paramètres) : début de réponse et interruption
-   6. Mémoire vocale : 12 derniers échanges
+   FERIDE AI — Serveur (Cloudflare Worker) v7.6
+   Fichier : src/index.js   (remplace l'ancien src/index.js)
+   Nécessite : src/feride-think.js (moteur de réflexion)
+   Routes : /api/health  /api/chat  /api/image  /api/transcribe  /api/metrics
+   Secrets Cloudflare : GEMINI_API_KEY (obligatoire), ADMIN_TOKEN (pour /api/metrics)
+   Variables facultatives : TEXT_MODEL, TEXT_MODEL_FALLBACK, IMAGE_MODEL, IMAGE_MODEL_FALLBACK,
+                            MODEL_FAST, MODEL_MID, MODEL_STRONG, MODEL_DEEP
    ===================================================================== */
-(function () {
-  "use strict";
-  if (typeof V === "undefined" || typeof VT === "undefined") return;
+import { LEVELS, classify, pickModel, startTimer, mark, record, timingHeader, handleMetrics } from "./feride-think.js";
 
-  VT.bargeMs = 180;
-  VT.endListen = 650;
-  V.lat = { start: [], barge: [] };
-  V.tEnd = 0;
-  const keep = (a, v) => { a.push(Math.round(v)); if (a.length > 10) a.shift(); };
-  const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0;
-  const waitOnline = ms => new Promise(res => {
-    if (navigator.onLine) return res(true);
-    const on = () => { clearTimeout(t); res(true); };
-    const t = setTimeout(() => { window.removeEventListener("online", on); res(false); }, ms);
-    window.addEventListener("online", on, { once: true });
-  });
+const VERSION = "7.6";
+const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
+const GEM = "https://generativelanguage.googleapis.com/v1beta/models/";
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization"
+};
 
-  /* ---- mesure : fin de parole -> début de la voix de FERIDE ---- */
-  const _setPhase = setPhase;
-  setPhase = function (p) {
-    if (p === "speak" && V.tEnd) { keep(V.lat.start, performance.now() - V.tEnd); V.tEnd = 0; }
-    _setPhase(p);
+const json = (obj, status, extra) => new Response(JSON.stringify(obj), {
+  status: status || 200,
+  headers: Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, CORS, extra || {})
+});
+const uniq = a => Array.from(new Set(a.filter(Boolean)));
+
+function parseDataUrl(u) {
+  const m = /^data:([^;,]+);base64,([\s\S]+)$/.exec(String(u || ""));
+  return m ? { mimeType: m[1], data: m[2] } : null;
+}
+
+function friendly(status, body) {
+  const t = String(body || "").toLowerCase();
+  if (status === 429 || t.includes("quota") || t.includes("resource_exhausted")) return "Le quota Gemini est dépassé. Réessaie plus tard.";
+  if (status === 401 || status === 403 || t.includes("api key")) return "La clé Gemini est refusée ou invalide.";
+  if (status === 404 || t.includes("no longer available") || t.includes("not found")) return "Le modèle Gemini demandé n’est pas disponible.";
+  if (status >= 500) return "Le service Gemini est momentanément indisponible.";
+  return "Erreur du service IA (HTTP " + status + ").";
+}
+
+/* Appel Gemini avec modèles de repli (essayés dans l'ordre avant le premier octet reçu). */
+async function gemTry(env, models, action, body) {
+  let last = { status: 0, text: "" };
+  for (const model of models) {
+    let r;
+    try {
+      r = await fetch(GEM + encodeURIComponent(model) + ":" + action + (action === "streamGenerateContent" ? "?alt=sse" : ""), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        body: JSON.stringify(body)
+      });
+    } catch (e) { last = { status: 0, text: String(e) }; continue; }
+    if (r.ok) return { r, model };
+    const text = await r.text().catch(() => "");
+    last = { status: r.status, text };
+    if (![400, 404, 429, 500, 502, 503, 504].includes(r.status)) break;
+  }
+  const err = new Error(friendly(last.status, last.text));
+  err.status = last.status;
+  throw err;
+}
+
+function systemText(b) {
+  let s = "Tu es FERIDE AI, un assistant intelligent, précis et professionnel créé par Feride Abdou. " +
+    "Réponds dans la langue de l'utilisateur (français par défaut). Ne prétends jamais avoir fait une action que tu n'as pas faite et n'invente pas d'informations : dis-le si tu n'es pas sûr. " +
+    "Si la question est simple, réponds court. Si elle est complexe, raisonne avec soin et donne une réponse détaillée et fiable. " +
+    "Si l'utilisateur demande « le sujet complet corrigé », donne directement le corrigé complet ; s'il demande aussi les détails (mots-clés, introduction, chaque partie), explique chaque étape. ";
+  if (b.voice) {
+    s += "Tu es en conversation vocale : réponds comme à l'oral, en phrases courtes et naturelles, sans markdown, sans liste, sans symboles. Commence par l'essentiel.";
+  } else {
+    s += "Écris en Markdown clair : parties avec titres, puces, points essentiels en **gras**.";
+  }
+  if (b.code) s += " Mode FERIDE CODE : donne des fichiers complets prêts à coller, avec le chemin exact de chaque fichier avant son bloc de code.";
+  return s;
+}
+
+const AUDIO_INSTR = "Le message de l'utilisateur est l'enregistrement audio joint. " +
+  "Commence ta réponse par <<T>> suivi de la transcription exacte de ce qui est dit, puis <<E>>, puis réponds directement à la demande. " +
+  "Si l'audio est inaudible ou vide, écris seulement <<T>><<E>> et rien d'autre.";
+
+function buildContents(history, userParts) {
+  const out = [];
+  for (const h of (Array.isArray(history) ? history : []).slice(-16)) {
+    const text = String((h && h.content) || "").slice(0, 6000).trim();
+    if (!text) continue;
+    const role = h.role === "assistant" ? "model" : "user";
+    const last = out[out.length - 1];
+    if (last && last.role === role) last.parts[0].text += "\n" + text;
+    else out.push({ role, parts: [{ text }] });
+  }
+  while (out.length && out[0].role !== "user") out.shift();
+  const last = out[out.length - 1];
+  if (last && last.role === "user") last.parts.push(...userParts);
+  else out.push({ role: "user", parts: userParts });
+  return out;
+}
+
+/* ---------- /api/chat (texte, fichiers, photos, voix directe) ---------- */
+async function chat(request, env, ctx) {
+  const timer = startTimer();
+  let b;
+  try { b = await request.json(); } catch { return json({ success: false, error: "Requête invalide." }, 400); }
+  if (!env.GEMINI_API_KEY) return json({ success: false, error: "La clé GEMINI_API_KEY est absente dans Cloudflare." }, 500);
+
+  const message = String(b.message || "").trim().slice(0, 60000);
+  const images = (Array.isArray(b.images) ? b.images : []).slice(0, 4).map(parseDataUrl).filter(Boolean);
+  const files = (Array.isArray(b.files) ? b.files : []).slice(0, 3).filter(f => f && f.data);
+  const hasAudio = !!b.audio;
+  if (!message && !images.length && !files.length && !hasAudio) return json({ success: false, error: "Message vide." }, 400);
+
+  // Classification automatique (invisible pour l'utilisateur)
+  let cls;
+  if (hasAudio) {
+    const L = LEVELS[2];
+    cls = { level: 2, name: L.name, tier: L.tier, targetMs: L.targetMs, maxTokens: L.maxTokens, needsSearch: false, reason: "message vocal", classifyMs: 0 };
+  } else {
+    cls = classify(message, {
+      hasImage: images.length > 0, hasFile: files.length > 0 || message.includes("[Fichier :"),
+      voice: !!b.voice, fileChars: message.includes("[Fichier :") ? message.length : 0
+    });
+  }
+
+  const parts = [];
+  files.forEach(f => parts.push({ inlineData: { mimeType: f.mimeType || "application/pdf", data: f.data } }));
+  images.forEach(i => parts.push({ inlineData: i }));
+  if (hasAudio) {
+    parts.push({ inlineData: { mimeType: String(b.audioMime || "audio/webm"), data: b.audio } });
+    parts.push({ text: AUDIO_INSTR + (message ? "\n" + message : "") });
+  } else {
+    parts.push({ text: message || "Analyse ce fichier ou cette image." });
+  }
+
+  const body = {
+    contents: buildContents(b.history, parts),
+    systemInstruction: { parts: [{ text: systemText(b) }] },
+    generationConfig: { maxOutputTokens: b.voice ? Math.min(cls.maxTokens, 1500) : cls.maxTokens, temperature: 0.7 }
   };
+  const models = uniq([pickModel(cls, env), env.TEXT_MODEL, env.TEXT_MODEL_FALLBACK, DEFAULT_TEXT_MODEL]);
 
-  /* ---- mémoire vocale : 12 derniers échanges ---- */
-  const _apiStream = apiStream;
-  apiStream = function (body, onChunk, onUser) {
-    if (body && body.voice && cur) {
-      let h = cur.msgs.filter(m => !m.error && m.content);
-      if (!body.audio && h.length && h[h.length - 1].role === "user") h = h.slice(0, -1);
-      body.history = h.slice(-12).map(m => ({ role: m.role, content: m.content }));
-    }
-    return _apiStream(body, onChunk, onUser);
-  };
+  let res;
+  try { mark(timer, "model0"); res = await gemTry(env, models, "streamGenerateContent", body); }
+  catch (e) { return json({ success: false, error: e.message || "Erreur du service IA." }, 502); }
+  mark(timer, "model");
 
-  /* ---- coupure réseau : pause puis reprise, sans perdre le contexte ---- */
-  const _handleVoice = handleVoice;
-  handleVoice = async function (text, aud) {
-    const r = await _handleVoice(text, aud);
-    if (!V.on || aud) return r;
-    const last = cur.msgs[cur.msgs.length - 1];
-    if (last && last.error && last.role === "assistant" && !navigator.onLine) {
-      cur.msgs.pop();
-      const u = cur.msgs[cur.msgs.length - 1];
-      if (u && u.role === "user" && u.content === text) cur.msgs.pop();
-      renderThread(); setPhase("pause");
-      toast("Connexion perdue. Je reprends dès qu’elle revient.");
-      if (await waitOnline(30000) && V.on) { toast("Connexion rétablie."); return _handleVoice(text, aud); }
-      if (V.on) setPhase("listen");
-    }
-    return r;
-  };
-  window.addEventListener("offline", () => { if (V.on) toast("Connexion perdue : la conversation est conservée."); });
-  window.addEventListener("online", () => { if (V.on && V.phase === "pause") setPhase("listen"); });
+  const { readable, writable } = new TransformStream();
+  const w = writable.getWriter();
+  const enc = new TextEncoder();
+  const send = o => w.write(enc.encode("data: " + JSON.stringify(o) + "\n\n"));
 
-  /* ---- écoute : détection de la parole, fin adaptative, interruption rapide ---- */
-  startRec = async function () {
-    if (V.starting || V.mic) return;
-    V.starting = true;
-    let stream;
-    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }); }
-    catch { V.starting = false; toast("Autorise le microphone dans les réglages du navigateur."); voiceStop(); return; }
-    V.starting = false;
-    if (!V.on) { stream.getTracks().forEach(t => t.stop()); return; }
-
-    const AC = window.AudioContext || window.webkitAudioContext;
-    const ctx = new AC(), src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
-    an.fftSize = 1024; src.connect(an);
-    const buf = new Uint8Array(an.fftSize);
-    const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
-    const m = { stream, ctx, rec: null, raf: 0, dead: false };
-    V.mic = m;
-
-    let rec = null, chunks = [], speaking = false, speechStart = 0, lastVoice = 0, noise = 0.012,
-        interrupted = false, bargeT = 0, t0 = performance.now(), gapAt = 0, maxGap = 0, ema = 350;
-
-    const startUtt = () => {
-      if (rec) return;
-      chunks = [];
-      const o = type ? { mimeType: type, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 };
-      try { rec = new MediaRecorder(stream, o); } catch { rec = new MediaRecorder(stream); }
-      m.rec = rec;
-      rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
-      rec.start(200);
+  ctx.waitUntil((async () => {
+    let any = false, gotU = !hasAudio, pend = "";
+    const sendT = async t => { mark(timer, "firstToken"); any = true; await send({ t }); };
+    const emit = async t => {
+      if (!t) return;
+      if (gotU) return sendT(t);
+      pend += t;
+      const i = pend.indexOf("<<E>>");
+      if (i >= 0) {
+        const tr = pend.slice(0, i).replace("<<T>>", "").trim();
+        const rest = pend.slice(i + 5).replace(/^\s+/, "");
+        gotU = true; pend = "";
+        await send({ u: tr });
+        if (rest) await sendT(rest);
+      } else if (pend.length > 400) {
+        gotU = true; const rest = pend; pend = "";
+        await send({ u: null });
+        await sendT(rest);
+      }
     };
-    const endUtt = ok => {
-      const wasInt = interrupted, r = rec, endAt = lastVoice;
-      rec = null; m.rec = null;
-      if (maxGap > 0) { ema = ema * 0.7 + maxGap * 0.3; VT.endListen = Math.max(500, Math.min(800, Math.round(ema * 1.25 + 250))); }
-      maxGap = 0; gapAt = 0;
-      if (!r || r.state === "inactive") return;
-      r.onstop = async () => {
-        const blob = new Blob(chunks, { type: r.mimeType || type || "audio/webm" }); chunks = [];
-        if (!ok || m.dead || !V.on || blob.size < VT.minBlob) return;
-        V.tEnd = endAt;
-        if (V.merge && V.phase === "listen" && !wasInt && !V.carry) {
-          let aud;
-          try { aud = { audio: await blobToB64(blob), mimeType: (blob.type || "audio/webm").split(";")[0] }; } catch { return; }
-          const res = await handleVoice("", aud);
-          if (res !== "failed") return;
-          if (!navigator.onLine) {                       // réseau coupé : on attend puis on réessaie une fois
-            setPhase("pause");
-            if (await waitOnline(30000) && V.on) { setPhase("think"); const r2 = await handleVoice("", aud); if (r2 !== "failed") return; }
-            else { if (V.on) setPhase("listen"); return; }
-          }
-          V.merge = false; setPhase("listen");
-        }
-        await legacyTurn(blob, wasInt);
-      };
-      try { r.stop(); } catch {}
-    };
-
-    const tick = () => {
-      if (m.dead || V.mic !== m) return;
-      an.getByteTimeDomainData(buf);
-      let s = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; }
-      const rms = Math.sqrt(s / buf.length), now = performance.now();
-      if (now - t0 < 400) noise = Math.max(noise, Math.min(rms * 1.5, 0.03));
-      const inSpeak = V.phase === "speak";
-      let talking = inSpeak ? rms > Math.max(noise * 3.2, 0.06) : rms > Math.max(noise * 2.4, 0.022);
-      if (inSpeak && !S.barge) talking = false;
-
-      if (inSpeak && S.barge) {
-        if (rms > Math.max(noise * 4, 0.085)) {
-          if (!bargeT) bargeT = now;
-          else if (now - bargeT > VT.bargeMs) {
-            const t1 = performance.now(); abortChat(); stopSpeaking(); setPhase("listen");
-            keep(V.lat.barge, now - bargeT + (performance.now() - t1)); bargeT = 0;
-          }
-        } else bargeT = 0;
-      } else bargeT = 0;
-
-      if (talking) {
-        lastVoice = now;
-        if (!speaking) { speaking = true; speechStart = now; interrupted = V.phase !== "listen"; startUtt(); }
-        else if (gapAt) { const g = now - gapAt; if (g > 120 && g < 1200) maxGap = Math.max(maxGap, g); gapAt = 0; }
-      } else if (speaking) {
-        if (!gapAt) gapAt = lastVoice;
-        if (now - lastVoice > (V.phase === "listen" ? VT.endListen : VT.endOther)) {
-          speaking = false; gapAt = 0;
-          endUtt(lastVoice - speechStart > VT.minSpeech);
+    try {
+      const reader = res.r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (!line.startsWith("data:")) continue;
+          let d; try { d = JSON.parse(line.slice(5)); } catch { continue; }
+          const c = d.candidates && d.candidates[0];
+          if (!c) continue;
+          for (const p of ((c.content && c.content.parts) || [])) if (p.text && !p.thought) await emit(p.text);
         }
       }
-      if (speaking && now - speechStart > 45000) { speaking = false; endUtt(true); }
-      if (!speaking && !talking && V.phase === "listen" && !rec) noise = noise * 0.995 + Math.min(rms, 0.04) * 0.005;
-      m.raf = requestAnimationFrame(tick);
-    };
-    m.raf = requestAnimationFrame(tick);
-  };
+      if (!gotU && pend) { gotU = true; await send({ u: null }); await sendT(pend); }
+      if (!any && !(hasAudio && gotU)) await send({ error: "Le modèle n’a rien répondu. Reformule ta demande." });
+    } catch (e) {
+      try { await send({ error: "La réponse a été interrompue. Réessaie." }); } catch {}
+    } finally {
+      mark(timer, "total");
+      try { await record(timer, cls, env, { voice: !!b.voice, model: res.model }); } catch {}
+      try { await w.close(); } catch {}
+    }
+  })());
 
-  /* ---- écran allumé + reprise du micro ---- */
-  let wl = null;
-  const lock = async () => {
-    try { if (navigator.wakeLock && !wl) { wl = await navigator.wakeLock.request("screen"); wl.addEventListener("release", () => { wl = null; }); } } catch {}
-  };
-  const _voiceStart = voiceStart, _voiceStop = voiceStop;
-  voiceStart = function () { _voiceStart(); if (V.on) lock(); };
-  voiceStop = function () { _voiceStop(); try { if (wl) wl.release(); } catch {} wl = null; };
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible" || !V.on) return;
-    lock();
-    const m = V.mic;
-    if (m && (m.stream.getTracks().some(t => t.readyState === "ended") || m.ctx.state === "closed")) { stopMic(); }
-    else if (m && m.ctx.state === "suspended") { try { m.ctx.resume(); } catch {} }
-    if (!V.mic) ensureRec();
+  return new Response(readable, {
+    headers: Object.assign({
+      "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no",
+      "Server-Timing": timingHeader(timer, cls), "X-Feride-Level": String(cls.level)
+    }, CORS)
   });
+}
 
-  /* ---- mesures réelles dans Paramètres ---- */
-  const _renderPage = renderPage;
-  renderPage = function (v) {
-    _renderPage(v);
-    if (v !== "settings") return;
-    const d = document.createElement("div");
-    const a = avg(V.lat.start), b = avg(V.lat.barge);
-    d.innerHTML = "<h2>Mesures vocales (v7.5)</h2><p class=\"hint\">Début de réponse : " +
-      (a ? a + " ms (objectif < 1200 ms)" : "pas encore mesuré") + "<br>Interruption : " +
-      (b ? b + " ms (objectif < 200 ms)" : "pas encore mesurée") + "<br>Fin de parole : " + VT.endListen +
-      " ms (adaptative)<br>Ces valeurs dépendent de ton réseau et du modèle.</p>";
-    $("#page").appendChild(d);
+/* ---------- /api/image (création et modification) ---------- */
+async function image(request, env) {
+  let b;
+  try { b = await request.json(); } catch { return json({ success: false, error: "Requête invalide." }, 400); }
+  if (!env.GEMINI_API_KEY) return json({ success: false, error: "La clé GEMINI_API_KEY est absente dans Cloudflare." }, 500);
+  const text = String(b.message || b.userMessage || "").trim().slice(0, 4000);
+  if (!text) return json({ success: false, error: "Décris l’image souhaitée." }, 400);
+  const imgs = (Array.isArray(b.images) ? b.images : []).slice(0, 3).map(parseDataUrl).filter(Boolean);
+  const parts = imgs.map(i => ({ inlineData: i }));
+  parts.push({ text: imgs.length ? text : "Crée cette image, rendu soigné et réaliste : " + text });
+  const body = { contents: [{ role: "user", parts }], generationConfig: { responseModalities: ["TEXT", "IMAGE"] } };
+  const models = uniq([env.IMAGE_MODEL, env.IMAGE_MODEL_FALLBACK, DEFAULT_IMAGE_MODEL]);
+  try {
+    const { r } = await gemTry(env, models, "generateContent", body);
+    const d = await r.json();
+    const ps = (d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts) || [];
+    const img = ps.find(p => p.inlineData && p.inlineData.data);
+    const reply = ps.filter(p => p.text).map(p => p.text).join(" ").trim();
+    if (!img) return json({ success: false, error: reply || "Aucune image n’a été générée. Reformule ta demande." }, 502);
+    return json({ success: true, image: "data:" + (img.inlineData.mimeType || "image/png") + ";base64," + img.inlineData.data, reply: "" });
+  } catch (e) { return json({ success: false, error: e.message || "Génération impossible." }, 502); }
+}
+
+/* ---------- /api/transcribe (voix -> texte, chemin de secours) ---------- */
+async function transcribe(request, env) {
+  let b;
+  try { b = await request.json(); } catch { return json({ success: false, error: "Requête invalide." }, 400); }
+  if (!env.GEMINI_API_KEY) return json({ success: false, error: "La clé GEMINI_API_KEY est absente dans Cloudflare." }, 500);
+  if (!b.audio) return json({ success: false, error: "Audio manquant." }, 400);
+  const body = {
+    contents: [{ role: "user", parts: [
+      { inlineData: { mimeType: String(b.mimeType || "audio/webm"), data: b.audio } },
+      { text: "Transcris exactement ce qui est dit (langue : " + String(b.lang || "fr-FR") + "). Réponds uniquement par la transcription. Si l'audio est vide ou inaudible, réponds avec une chaîne vide." }
+    ] }],
+    generationConfig: { maxOutputTokens: 800, temperature: 0 }
   };
-})();
+  try {
+    const { r } = await gemTry(env, uniq([env.TEXT_MODEL, env.TEXT_MODEL_FALLBACK, DEFAULT_TEXT_MODEL]), "generateContent", body);
+    const d = await r.json();
+    const ps = (d.candidates && d.candidates[0] && d.candidates[0].content && d.candidates[0].content.parts) || [];
+    return json({ success: true, text: ps.map(p => p.text || "").join(" ").trim() });
+  } catch (e) { return json({ success: false, error: e.message || "Transcription impossible." }, 502); }
+}
+
+/* ---------- Routeur ---------- */
+export default {
+  async fetch(request, env, ctx) {
+    const p = new URL(request.url).pathname;
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    try {
+      if (p === "/api/health") return json({ success: true, version: VERSION, chat: !!env.GEMINI_API_KEY, image: !!env.GEMINI_API_KEY });
+      if (p === "/api/metrics") return await handleMetrics(request, env);
+      if (p === "/api/chat" && request.method === "POST") return await chat(request, env, ctx);
+      if (p === "/api/image" && request.method === "POST") return await image(request, env);
+      if (p === "/api/transcribe" && request.method === "POST") return await transcribe(request, env);
+      if (p.startsWith("/api/")) return json({ success: false, error: "Route API inconnue." }, 404);
+      return env.ASSETS ? env.ASSETS.fetch(request) : new Response("FERIDE AI", { status: 200 });
+    } catch (e) {
+      return json({ success: false, error: "Erreur interne du serveur." }, 500);
+    }
+  }
+};
