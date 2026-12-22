@@ -1,1 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FERIDE AI — Marées</title>
+<style>
+:root{--bg:#fff;--fg:#111;--mut:#666;--blue:#2f6bff;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mut:#aaa;--blue:#6f9bff}}
+body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+input,button{font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--mut)}
+input{width:60%;background:var(--bg);color:var(--fg)}
+button{background:var(--blue);color:#fff;border:0}
+svg{width:100%;height:auto;margin-top:12px}
+text{fill:var(--mut);font-size:11px}
+small{color:var(--mut)}
+a{color:var(--blue)}
+</style>
+</head>
+<body>
+<a href="/">← Retour</a>
+<h2>Marées</h2>
+<input id="ville" value="Moroni" aria-label="Ville côtière">
+<button id="ok">Afficher</button>
+<p id="info"></p>
+<div id="graph"></div>
+<p id="extremes"></p>
+<small>Estimation (Open-Meteo), hauteur par rapport au niveau moyen de la mer. Ne pas utiliser pour la navigation.</small>
+<script>
+const $ = id => document.getElementById(id);
+async function lire(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("Service indisponible.");
+  return r.json();
+}
+const quand = t => t.slice(8, 10) + "/" + t.slice(5, 7) + " à " + t.slice(11, 16);
+
+async function afficher() {
+  $("graph").innerHTML = $("extremes").innerHTML = "";
+  $("info").textContent = "Chargement…";
+  try {
+    const g = await lire("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=" + encodeURIComponent($("ville").value.trim()));
+    const p = g.results && g.results[0];
+    if (!p) throw new Error("Ville introuvable.");
+    const d = await lire("https://marine-api.open-meteo.com/v1/marine?latitude=" + p.latitude + "&longitude=" + p.longitude +
+      "&hourly=sea_level_height_msl&timezone=auto&forecast_days=3");
+    const pts = d.hourly.time.map((t, i) => ({ t, h: d.hourly.sea_level_height_msl[i] })).filter(x => x.h !== null);
+    if (!pts.length) throw new Error("Pas de données de marée ici. Essayez une ville côtière.");
+    const hs = pts.map(x => x.h), min = Math.min(...hs), max = Math.max(...hs);
+    const X = i => 36 + i * 316 / (pts.length - 1 || 1);
+    const Y = h => 180 - (h - min) * 160 / (max - min || 1);
+    let s = '<svg viewBox="0 0 360 210" role="img" aria-label="Courbe des marées">';
+    s += '<text x="0" y="24">' + max.toFixed(1) + ' m</text><text x="0" y="184">' + min.toFixed(1) + ' m</text>';
+    pts.forEach((x, i) => {
+      if (x.t.endsWith("00:00")) s += '<text x="' + X(i) + '" y="204">' + x.t.slice(8, 10) + "/" + x.t.slice(5, 7) + '</text>';
+    });
+    s += '<polyline fill="none" stroke="var(--blue)" stroke-width="2.5" points="' + pts.map((x, i) => X(i) + "," + Y(x.h)).join(" ") + '"/></svg>';
+    $("graph").innerHTML = s;
+    const liste = [];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = pts[i - 1].h, b = pts[i].h, c = pts[i + 1].h;
+      if (b > a && b >= c) liste.push("▲ Haute : " + quand(pts[i].t) + " (" + b.toFixed(2) + " m)");
+      if (b < a && b <= c) liste.push("▼ Basse : " + quand(pts[i].t) + " (" + b.toFixed(2) + " m)");
+    }
+    $("extremes").innerHTML = liste.join("<br>");
+    $("info").textContent = p.name + ", " + (p.country || "") + " (heure locale, à une heure près)";
+  } catch (e) {
+    $("info").textContent = e.message || "Erreur de connexion.";
+  }
+}
+$("ok").onclick = afficher;
+$("ville").onkeydown = e => { if (e.key === "Enter") afficher(); };
+afficher();
+</script>
+</body>
+</html>
 
