@@ -1,15 +1,16 @@
 /* =====================================================================
-   FERIDE AI — Serveur (Cloudflare Worker) v7.6
-   Fichier : src/index.js   (remplace l'ancien src/index.js)
+   FERIDE AI — Serveur (Cloudflare Worker) v7.7
+   Fichier : src/index.js
    Nécessite : src/feride-think.js (moteur de réflexion)
    Routes : /api/health  /api/chat  /api/image  /api/transcribe  /api/metrics
    Secrets Cloudflare : GEMINI_API_KEY (obligatoire), ADMIN_TOKEN (pour /api/metrics)
    Variables facultatives : TEXT_MODEL, TEXT_MODEL_FALLBACK, IMAGE_MODEL, IMAGE_MODEL_FALLBACK,
                             MODEL_FAST, MODEL_MID, MODEL_STRONG, MODEL_DEEP
+   v7.7 : annule le flux Gemini à l'interruption ; corrige les longues transcriptions
    ===================================================================== */
 import { LEVELS, classify, pickModel, startTimer, mark, record, timingHeader, handleMetrics } from "./feride-think.js";
 
-const VERSION = "7.6";
+const VERSION = "7.7";
 const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
 const GEM = "https://generativelanguage.googleapis.com/v1beta/models/";
@@ -40,15 +41,17 @@ function friendly(status, body) {
 }
 
 /* Appel Gemini avec modèles de repli (essayés dans l'ordre avant le premier octet reçu). */
-async function gemTry(env, models, action, body) {
+async function gemTry(env, models, action, body, signal) {
   let last = { status: 0, text: "" };
   for (const model of models) {
+    if (signal && signal.aborted) break;
     let r;
     try {
       r = await fetch(GEM + encodeURIComponent(model) + ":" + action + (action === "streamGenerateContent" ? "?alt=sse" : ""), {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal
       });
     } catch (e) { last = { status: 0, text: String(e) }; continue; }
     if (r.ok) return { r, model };
@@ -138,15 +141,21 @@ async function chat(request, env, ctx) {
   };
   const models = uniq([pickModel(cls, env), env.TEXT_MODEL, env.TEXT_MODEL_FALLBACK, DEFAULT_TEXT_MODEL]);
 
+  const abort = new AbortController();
   let res;
-  try { mark(timer, "model0"); res = await gemTry(env, models, "streamGenerateContent", body); }
+  try { mark(timer, "model0"); res = await gemTry(env, models, "streamGenerateContent", body, abort.signal); }
   catch (e) { return json({ success: false, error: e.message || "Erreur du service IA." }, 502); }
   mark(timer, "model");
 
   const { readable, writable } = new TransformStream();
   const w = writable.getWriter();
   const enc = new TextEncoder();
-  const send = o => w.write(enc.encode("data: " + JSON.stringify(o) + "\n\n"));
+  // Si le téléphone coupe la connexion (interruption), on arrête aussi Gemini
+  w.closed.catch(() => abort.abort());
+  const send = async o => {
+    try { await w.write(enc.encode("data: " + JSON.stringify(o) + "\n\n")); }
+    catch (e) { abort.abort(); throw e; }
+  };
 
   ctx.waitUntil((async () => {
     let any = false, gotU = !hasAudio, pend = "";
@@ -162,7 +171,9 @@ async function chat(request, env, ctx) {
         gotU = true; pend = "";
         await send({ u: tr });
         if (rest) await sendT(rest);
-      } else if (pend.length > 400) {
+      } else if (pend.length > 40 && !pend.trimStart().startsWith("<<T>>")) {
+        // Le modèle n'a pas suivi le format : c'est directement la réponse.
+        // Une transcription (qui commence par <<T>>) peut être longue : on attend <<E>>.
         gotU = true; const rest = pend; pend = "";
         await send({ u: null });
         await sendT(rest);
@@ -186,10 +197,22 @@ async function chat(request, env, ctx) {
           for (const p of ((c.content && c.content.parts) || [])) if (p.text && !p.thought) await emit(p.text);
         }
       }
-      if (!gotU && pend) { gotU = true; await send({ u: null }); await sendT(pend); }
-      if (!any && !(hasAudio && gotU)) await send({ error: "Le modèle n’a rien répondu. Reformule ta demande." });
+      if (!gotU && pend) {
+        gotU = true;
+        if (pend.trimStart().startsWith("<<T>>")) {   // transcription sans <<E>> : on la garde
+          await send({ u: pend.replace("<<T>>", "").trim() });
+        } else {
+          await send({ u: null });
+          await sendT(pend);
+        }
+      }
+      if (!any && !(hasAudio && gotU && !pend.trimStart().startsWith("<<T>>"))) {
+        await send({ error: "Le modèle n’a rien répondu. Reformule ta demande." });
+      }
     } catch (e) {
-      try { await send({ error: "La réponse a été interrompue. Réessaie." }); } catch {}
+      if (!abort.signal.aborted) {
+        try { await send({ error: "La réponse a été interrompue. Réessaie." }); } catch {}
+      }
     } finally {
       mark(timer, "total");
       try { await record(timer, cls, env, { voice: !!b.voice, model: res.model }); } catch {}
