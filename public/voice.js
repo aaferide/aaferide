@@ -108,7 +108,7 @@ startRec = async function () {
     if (speaking && now - speechStart > 45000) { speaking = false; endUtt(true); }
 
     // Silence prolongé : on repart d'un enregistrement neuf pour garder l'envoi léger
-    if (!speaking && now - recStart > (V.phase === "speak" ? 1500 : 4000)) fresh();
+    if (!speaking && now - recStart > (V.phase === "speak" ? 600 : 4000)) fresh();
 
     m.raf = requestAnimationFrame(tick);
   };
