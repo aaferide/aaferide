@@ -1,16 +1,17 @@
 /* =====================================================================
-   FERIDE AI — Serveur (Cloudflare Worker) v7.7
+   FERIDE AI — Serveur (Cloudflare Worker) v7.8
    Fichier : src/index.js
    Nécessite : src/feride-think.js (moteur de réflexion)
    Routes : /api/health  /api/chat  /api/image  /api/transcribe  /api/metrics
    Secrets Cloudflare : GEMINI_API_KEY (obligatoire), ADMIN_TOKEN (pour /api/metrics)
    Variables facultatives : TEXT_MODEL, TEXT_MODEL_FALLBACK, IMAGE_MODEL, IMAGE_MODEL_FALLBACK,
                             MODEL_FAST, MODEL_MID, MODEL_STRONG, MODEL_DEEP
-   v7.7 : annule le flux Gemini à l'interruption ; corrige les longues transcriptions
+   v7.8 : météo internationale en direct (Open-Meteo, usage non commercial sans clé) ;
+          réponses vocales plus courtes ; message clair pour la modification d'images
    ===================================================================== */
 import { LEVELS, classify, pickModel, startTimer, mark, record, timingHeader, handleMetrics } from "./feride-think.js";
 
-const VERSION = "7.7";
+const VERSION = "7.8";
 const DEFAULT_TEXT_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_IMAGE_MODEL = "gemini-3.1-flash-image";
 const GEM = "https://generativelanguage.googleapis.com/v1beta/models/";
@@ -38,6 +39,45 @@ function friendly(status, body) {
   if (status === 404 || t.includes("no longer available") || t.includes("not found")) return "Le modèle Gemini demandé n’est pas disponible.";
   if (status >= 500) return "Le service Gemini est momentanément indisponible.";
   return "Erreur du service IA (HTTP " + status + ").";
+}
+
+/* ---------- Météo en direct (Open-Meteo) ---------- */
+const WEATHER_TOOL = [{ functionDeclarations: [{
+  name: "get_weather",
+  description: "Météo actuelle et prévisions sur 3 jours pour une ville du monde. À utiliser pour toute question sur la météo, la température, la pluie ou le vent.",
+  parameters: {
+    type: "OBJECT",
+    properties: {
+      city: { type: "STRING", description: "Nom de la ville seule, ex. Moroni" },
+      country: { type: "STRING", description: "Code pays à 2 lettres si connu, ex. KM, FR" }
+    },
+    required: ["city"]
+  }
+}] }];
+
+async function getWeather(args, signal) {
+  const city = String((args && args.city) || "").trim().slice(0, 100);
+  if (!city) return { error: "Ville manquante. Demande à l'utilisateur quelle ville." };
+  const limit = AbortSignal.timeout(6000);
+  const sig = signal ? AbortSignal.any([signal, limit]) : limit;
+  try {
+    let geoUrl = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=" + encodeURIComponent(city);
+    const cc = String((args && args.country) || "").trim().toUpperCase();
+    if (/^[A-Z]{2}$/.test(cc)) geoUrl += "&countryCode=" + cc;
+    const g = await fetch(geoUrl, { signal: sig });
+    if (!g.ok) return { error: "Service météo indisponible (HTTP " + g.status + ")." };
+    const place = ((await g.json()).results || [])[0];
+    if (!place) return { error: "Ville introuvable : " + city };
+    const f = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + place.latitude + "&longitude=" + place.longitude +
+      "&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m" +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+      "&timezone=auto&forecast_days=3", { signal: sig });
+    if (!f.ok) return { error: "Service météo indisponible (HTTP " + f.status + ")." };
+    const d = await f.json();
+    return { city: place.name, country: place.country, current: d.current, units: d.current_units, daily: d.daily, source: "Open-Meteo" };
+  } catch (e) {
+    return { error: "Impossible de joindre le service météo." };
+  }
 }
 
 /* Appel Gemini avec modèles de repli (essayés dans l'ordre avant le premier octet reçu). */
@@ -68,11 +108,12 @@ function systemText(b) {
   let s = "Tu es FERIDE AI, un assistant intelligent, précis et professionnel créé par Feride Abdou. " +
     "Réponds dans la langue de l'utilisateur (français par défaut). Ne prétends jamais avoir fait une action que tu n'as pas faite et n'invente pas d'informations : dis-le si tu n'es pas sûr. " +
     "Si la question est simple, réponds court. Si elle est complexe, raisonne avec soin et donne une réponse détaillée et fiable. " +
-    "Si l'utilisateur demande « le sujet complet corrigé », donne directement le corrigé complet ; s'il demande aussi les détails (mots-clés, introduction, chaque partie), explique chaque étape. ";
+    "Si l'utilisateur demande « le sujet complet corrigé », donne directement le corrigé complet ; s'il demande aussi les détails (mots-clés, introduction, chaque partie), explique chaque étape. " +
+    "Pour la météo, utilise toujours l'outil get_weather et n'invente jamais de chiffres. ";
   if (b.voice) {
-    s += "Tu es en conversation vocale : réponds comme à l'oral, en phrases courtes et naturelles, sans markdown, sans liste, sans symboles. Commence par l'essentiel.";
+    s += "Tu es en conversation vocale : réponds en 1 ou 2 phrases courtes et naturelles, sans markdown, sans liste, sans symboles. Commence par l'essentiel, sans introduction ni question finale inutile. Ne développe que si l'utilisateur demande des détails.";
   } else {
-    s += "Écris en Markdown clair : parties avec titres, puces, points essentiels en **gras**.";
+    s += "Écris en Markdown clair : parties avec titres, puces, points essentiels en **gras**. Pour une question simple, pas de titres.";
   }
   if (b.code) s += " Mode FERIDE CODE : donne des fichiers complets prêts à coller, avec le chemin exact de chaque fichier avant son bloc de code.";
   return s;
@@ -137,7 +178,8 @@ async function chat(request, env, ctx) {
   const body = {
     contents: buildContents(b.history, parts),
     systemInstruction: { parts: [{ text: systemText(b) }] },
-    generationConfig: { maxOutputTokens: b.voice ? Math.min(cls.maxTokens, 1500) : cls.maxTokens, temperature: 0.7 }
+    generationConfig: { maxOutputTokens: b.voice ? Math.min(cls.maxTokens, 1500) : cls.maxTokens, temperature: 0.7 },
+    tools: WEATHER_TOOL
   };
   const models = uniq([pickModel(cls, env), env.TEXT_MODEL, env.TEXT_MODEL_FALLBACK, DEFAULT_TEXT_MODEL]);
 
@@ -158,8 +200,9 @@ async function chat(request, env, ctx) {
   };
 
   ctx.waitUntil((async () => {
-    let any = false, gotU = !hasAudio, pend = "";
+    let any = false, gotU = !hasAudio, pend = "", heard = false;
     const sendT = async t => { mark(timer, "firstToken"); any = true; await send({ t }); };
+    const sendU = async u => { if (u !== null) heard = true; await send({ u }); };
     const emit = async t => {
       if (!t) return;
       if (gotU) return sendT(t);
@@ -169,20 +212,46 @@ async function chat(request, env, ctx) {
         const tr = pend.slice(0, i).replace("<<T>>", "").trim();
         const rest = pend.slice(i + 5).replace(/^\s+/, "");
         gotU = true; pend = "";
-        await send({ u: tr });
+        await sendU(tr);
         if (rest) await sendT(rest);
       } else if (pend.length > 40 && !pend.trimStart().startsWith("<<T>>")) {
         // Le modèle n'a pas suivi le format : c'est directement la réponse.
         // Une transcription (qui commence par <<T>>) peut être longue : on attend <<E>>.
         gotU = true; const rest = pend; pend = "";
-        await send({ u: null });
+        await sendU(null);
         await sendT(rest);
       }
     };
-    try {
-      const reader = res.r.body.getReader();
+    // Vide ce qui reste en attente à la fin d'un tour
+    const flush = async () => {
+      if (gotU || !pend) return;
+      gotU = true;
+      const rest = pend; pend = "";
+      if (rest.trimStart().startsWith("<<T>>")) await sendU(rest.replace("<<T>>", "").trim());
+      else { await sendU(null); await sendT(rest); }
+    };
+    // Lit un flux Gemini ; renvoie les parties reçues (nécessaires après un appel d'outil)
+    const readStream = async (response, second) => {
+      const got = [];
+      const reader = response.body.getReader();
       const dec = new TextDecoder();
-      let buf = "";
+      let buf = "", head = "", clean = !(second && hasAudio);
+      // Au 2e tour vocal, on retire une éventuelle répétition de la transcription
+      const out = async t => {
+        if (clean) return emit(t);
+        head += t;
+        const s = head.trimStart();
+        if (s.startsWith("<<T>>")) {
+          const i = s.indexOf("<<E>>");
+          if (i < 0) return;
+          clean = true;
+          if (!gotU) return emit(s);
+          return emit(s.slice(i + 5).replace(/^\s+/, ""));
+        }
+        if ("<<T>>".startsWith(s)) return;
+        clean = true;
+        return emit(head);
+      };
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -194,19 +263,32 @@ async function chat(request, env, ctx) {
           let d; try { d = JSON.parse(line.slice(5)); } catch { continue; }
           const c = d.candidates && d.candidates[0];
           if (!c) continue;
-          for (const p of ((c.content && c.content.parts) || [])) if (p.text && !p.thought) await emit(p.text);
+          for (const p of ((c.content && c.content.parts) || [])) {
+            got.push(p);
+            if (p.text && !p.thought) await out(p.text);
+          }
         }
       }
-      if (!gotU && pend) {
-        gotU = true;
-        if (pend.trimStart().startsWith("<<T>>")) {   // transcription sans <<E>> : on la garde
-          await send({ u: pend.replace("<<T>>", "").trim() });
-        } else {
-          await send({ u: null });
-          await sendT(pend);
-        }
+      if (!clean && head) await emit(head);
+      return got;
+    };
+    try {
+      const got = await readStream(res.r, false);
+      const calls = got.filter(p => p.functionCall);
+      if (calls.length) {
+        await flush();
+        const answers = await Promise.all(calls.map(async p => {
+          const fr = { name: p.functionCall.name, response: await getWeather(p.functionCall.args, abort.signal) };
+          if (p.functionCall.id) fr.id = p.functionCall.id;
+          return { functionResponse: fr };
+        }));
+        body.contents.push({ role: "model", parts: got }, { role: "user", parts: answers });
+        body.toolConfig = { functionCallingConfig: { mode: "NONE" } };
+        const next = await gemTry(env, [res.model], "streamGenerateContent", body, abort.signal);
+        await readStream(next.r, true);
       }
-      if (!any && !(hasAudio && gotU && !pend.trimStart().startsWith("<<T>>"))) {
+      await flush();
+      if (!any && !(hasAudio && gotU && !heard)) {
         await send({ error: "Le modèle n’a rien répondu. Reformule ta demande." });
       }
     } catch (e) {
@@ -248,7 +330,12 @@ async function image(request, env) {
     const reply = ps.filter(p => p.text).map(p => p.text).join(" ").trim();
     if (!img) return json({ success: false, error: reply || "Aucune image n’a été générée. Reformule ta demande." }, 502);
     return json({ success: true, image: "data:" + (img.inlineData.mimeType || "image/png") + ";base64," + img.inlineData.data, reply: "" });
-  } catch (e) { return json({ success: false, error: e.message || "Génération impossible." }, 502); }
+  } catch (e) {
+    const error = e.status === 429
+      ? "La création et la modification d’images ne sont pas disponibles avec le quota actuel. Il faut activer la facturation Gemini."
+      : e.message || "Génération impossible.";
+    return json({ success: false, error }, 502);
+  }
 }
 
 /* ---------- /api/transcribe (voix -> texte, chemin de secours) ---------- */
